@@ -16,6 +16,65 @@ app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY") or os.urandom(24)
 
 
+# ---------- Schema self-check (runs once when the app starts) ----------
+# The live TiDB database was loaded from an older SQL dump, so it can be missing
+# columns the code needs. This only ADDS missing columns or relaxes NOT NULL on an
+# old column. It never drops, renames or deletes anything, and is safe to re-run.
+
+REQUIRED_COLUMNS = [
+    ("verification_requests", "dorm_name", "VARCHAR(300) NULL"),
+    ("verification_requests", "role_claimed", "VARCHAR(100) NULL"),
+    ("verification_requests", "proof_notes", "TEXT NULL"),
+    ("verification_requests", "submitted_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+    ("verification_requests", "reviewed_at", "TIMESTAMP NULL DEFAULT NULL"),
+    ("Dorm", "user_id", "INT NULL"),
+]
+
+# Old columns the new verification form no longer fills, so they must accept NULL.
+NULLABLE_COLUMNS = [
+    ("verification_requests", "proof_document", "VARCHAR(255) NULL"),
+]
+
+
+def _apply_schema_change(cur, sql):
+    try:
+        cur.execute(sql)
+        app.logger.warning("Schema check applied: %s", sql)
+    except Exception as exc:  # e.g. another Gunicorn worker made the same change a moment ago
+        app.logger.warning("Schema check skipped (%s): %s", exc, sql)
+
+
+def ensure_schema():
+    try:
+        conn = get_connection()
+    except Exception:
+        app.logger.exception("Schema check skipped: could not connect to the database")
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT DATABASE() AS db")
+            app.logger.warning("Schema check running on database: %s", cur.fetchone()["db"])
+            cur.execute(
+                "SELECT TABLE_NAME AS t, COLUMN_NAME AS c, IS_NULLABLE AS n "
+                "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
+            )
+            existing = {(r["t"].lower(), r["c"].lower()): r["n"] for r in cur.fetchall()}
+
+            for table, column, definition in REQUIRED_COLUMNS:
+                if (table.lower(), column.lower()) not in existing:
+                    _apply_schema_change(cur, f"ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}")
+
+            for table, column, definition in NULLABLE_COLUMNS:
+                if existing.get((table.lower(), column.lower())) == "NO":
+                    _apply_schema_change(cur, f"ALTER TABLE `{table}` MODIFY COLUMN `{column}` {definition}")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+ensure_schema()
+
+
 # ---------- Auth & RBAC ----------
 
 def is_current_user_admin():
@@ -970,7 +1029,7 @@ def verify_landlord():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM verification_requests WHERE user_id = %s ORDER BY submitted_at DESC LIMIT 1",
+                "SELECT * FROM verification_requests WHERE user_id = %s ORDER BY request_id DESC LIMIT 1",
                 (user["user_id"],),
             )
             existing_request = cur.fetchone()
@@ -1011,7 +1070,7 @@ def admin_verifications():
                 SELECT vr.*, u.username, u.email
                 FROM verification_requests vr
                 JOIN users u ON u.user_id = vr.user_id
-                ORDER BY FIELD(vr.status, 'pending', 'approved', 'rejected'), vr.submitted_at DESC
+                ORDER BY FIELD(vr.status, 'pending', 'approved', 'rejected'), vr.request_id DESC
                 """
             )
             requests_list = cur.fetchall()
@@ -1058,12 +1117,14 @@ def not_found(error):
     return render_template("404.html"), 404
 
 
+@app.errorhandler(500)
+def server_error(error):
+    # Flask has already written the full traceback to the server log (Render > Logs).
+    return render_template("500.html"), 500
+
+
 # ---------- Start the app (this must stay at the very bottom) ----------
 
 if __name__ == "__main__":
     debug = os.getenv("FLASK_DEBUG", "1") == "1"
     app.run(debug=debug, port=int(os.getenv("PORT", 5001)))
-import traceback
-@app.errorhandler(500)
-def internal_error_debug(e):
-    return f"<pre>{traceback.format_exc()}</pre>", 500

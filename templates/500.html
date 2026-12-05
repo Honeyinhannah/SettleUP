@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Something went wrong · SettleUP{% endblock %}
+
+{% block content %}
+  <h1>Something went wrong</h1>
+  <p>Sorry, SettleUP hit an error on our side. Please try again in a moment.</p>
+  <p><a href="{{ url_for('index') }}" class="btn">← Back to all dorms</a></p>
+{% endblock %}
