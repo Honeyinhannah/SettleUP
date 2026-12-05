@@ -12,11 +12,22 @@
   <header class="site-header">
     <a href="{{ url_for('index') }}" class="logo">SettleUP</a>
     <nav class="nav-actions">
+      {% if current_user %}
+        <a href="{{ url_for('saved_dorms') }}" class="nav-link">Saved</a>
+        <span class="nav-link nav-muted">Hi, {{ current_user.username }}</span>
+      {% else %}
+        <a href="{{ url_for('login') }}" class="nav-link">Log in</a>
+        <a href="{{ url_for('register') }}" class="nav-link">Sign up</a>
+      {% endif %}
+
       {% if is_admin %}
         <a href="{{ url_for('add_dorm') }}" class="nav-link">+ Add dorm</a>
-        <a href="{{ url_for('logout') }}" class="nav-link nav-muted">Log out</a>
       {% else %}
-        <a href="{{ url_for('login') }}" class="nav-link nav-muted">Admin</a>
+        <a href="{{ url_for('admin_login') }}" class="nav-link nav-muted">Admin</a>
+      {% endif %}
+
+      {% if current_user or is_admin %}
+        <a href="{{ url_for('logout') }}" class="nav-link nav-muted">Log out</a>
       {% endif %}
     </nav>
   </header>

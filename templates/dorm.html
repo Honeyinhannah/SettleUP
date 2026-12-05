@@ -13,13 +13,30 @@
 <div class="detail-top">
   <a href="{{ url_for('index') }}" class="back">← All dorms</a>
   <div>
-    <a href="{{ url_for('edit_dorm', dorm_id=dorm.dorm_id) }}">Edit dorm</a> ·
-    <a href="{{ url_for('delete_dorm', dorm_id=dorm.dorm_id) }}">Delete</a>
+    {% if current_user %}
+      <form method="post" action="{{ url_for('toggle_save_dorm', dorm_id=dorm.dorm_id) }}" style="display:inline;">
+        <button type="submit" style="background:none;border:1px solid #7B1113;color:#7B1113;padding:4px 10px;border-radius:6px;cursor:pointer;">
+          {{ "★ Saved" if is_saved else "☆ Save dorm" }}
+        </button>
+      </form>
+    {% else %}
+      <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}">☆ Save dorm</a>
+    {% endif %}
+
+    {% if is_admin %}
+      · <a href="{{ url_for('edit_dorm', dorm_id=dorm.dorm_id) }}">Edit dorm</a>
+      · <a href="{{ url_for('delete_dorm', dorm_id=dorm.dorm_id) }}">Delete</a>
+    {% endif %}
   </div>
 </div>
 
 <h1>{{ dorm.dorm_name }}</h1>
-<p class="price-big">{{ dorm|price }} <span class="per">{{ dorm.rate_charge_type_name }}</span></p>
+<p class="price-big">
+  {{ dorm|price }} <span class="per">{{ dorm.rate_charge_type_name }}</span>
+  {% if avg_rating %}
+    · <span>★ {{ avg_rating }} ({{ reviews|length }} review{{ 's' if reviews|length != 1 }})</span>
+  {% endif %}
+</p>
 
 <section class="panel">
   <h2>Location</h2>
@@ -81,6 +98,55 @@
     </p>
   {% else %}
     <p class="muted">The {{ dorm.role_name|lower }} prefers not to share personal details.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Student reviews</h2>
+  {% if current_user %}
+    <form method="post" action="{{ url_for('submit_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1.25rem;">
+      <label style="display:block;margin-bottom:0.5rem;">
+        <strong>{{ "Update your rating" if user_review else "Leave a rating" }}:</strong>
+        <select name="rating" required style="margin-left:0.5rem;padding:4px 8px;">
+          {% for stars in [5, 4, 3, 2, 1] %}
+            <option value="{{ stars }}" {% if user_review and user_review.rating == stars %}selected{% endif %}>
+              {{ "★" * stars }} ({{ stars }}/5)
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+      <textarea name="comment" rows="3" required placeholder="Share your experience staying here..." style="width:100%;padding:8px;border-radius:6px;border:1px solid #ccc;">{{ user_review.comment if user_review else '' }}</textarea>
+      <div style="margin-top:0.5rem;display:flex;gap:0.75rem;align-items:center;">
+        <button type="submit" style="background:#7B1113;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;">
+          {{ "Update review" if user_review else "Post review" }}
+        </button>
+      </div>
+    </form>
+    {% if user_review %}
+      <form method="post" action="{{ url_for('delete_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1rem;">
+        <button type="submit" style="background:none;border:none;color:#7B1113;text-decoration:underline;cursor:pointer;padding:0;">
+          Delete my review
+        </button>
+      </form>
+    {% endif %}
+  {% else %}
+    <p class="muted" style="margin-bottom:1rem;">
+      <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}">Log in</a> or
+      <a href="{{ url_for('register') }}">sign up</a> to leave a review.
+    </p>
+  {% endif %}
+
+  {% if reviews %}
+    {% for r in reviews %}
+      <div style="border-top:1px solid #eee;padding:0.75rem 0;">
+        <strong>{{ r.username }}</strong>
+        {% if r.is_verified %}<span style="color:#0a7d32;font-size:0.85em;">✓ Verified</span>{% endif %}
+        · <span>{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
+        <p style="margin:0.35rem 0 0;">{{ r.comment }}</p>
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No reviews yet. Be the first to share your experience!</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Saved dorms · SettleUP{% endblock %}
+
+{% block content %}
+<div class="detail-top">
+  <a href="{{ url_for('index') }}" class="back">← All dorms</a>
+</div>
+<h1>Saved dorms</h1>
+
+{% if dorms %}
+  {% for d in dorms %}
+    <section class="panel">
+      <h2><a href="{{ url_for('dorm_detail', dorm_id=d.dorm_id) }}">{{ d.dorm_name }}</a></h2>
+      <p>{{ d|price }} <span class="per">{{ d.rate_charge_type_name }}</span> · {{ d.barangay }}, {{ d.city }}</p>
+    </section>
+  {% endfor %}
+{% else %}
+  <section class="panel">
+    <p class="muted">You haven't saved any dorms yet. Browse listings and click <strong>☆ Save dorm</strong> to bookmark favorites.</p>
+  </section>
+{% endif %}
+{% endblock %}

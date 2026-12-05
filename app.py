@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from dotenv import load_dotenv
 from flask import Flask, render_template, abort, request, redirect, url_for, session
 from werkzeug.datastructures import MultiDict
+from werkzeug.security import generate_password_hash, check_password_hash
 from db import get_connection
 from filters import load_filter_options, read_filters, build_query
 
@@ -19,17 +20,20 @@ app.secret_key = os.getenv("SECRET_KEY") or os.urandom(24)
 
 @app.context_processor
 def inject_auth():
-    return {"is_admin": bool(session.get("is_admin"))}
+    return {
+        "is_admin": bool(session.get("is_admin")),
+        "current_user": session.get("user"),
+    }
 
 
 @app.before_request
 def protect_admin_routes():
     if request.path.startswith("/admin/") and not session.get("is_admin"):
-        return redirect(url_for("login", next=request.path))
+        return redirect(url_for("admin_login", next=request.path))
 
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
     if session.get("is_admin"):
         return redirect(url_for("index"))
 
@@ -43,14 +47,95 @@ def login():
             if next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url)
             return redirect(url_for("index"))
-        error = "Incorrect password."
+        error = "Incorrect admin password."
 
     return render_template("login.html", error=error)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if session.get("user"):
+        return redirect(url_for("index"))
+
+    error = None
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+
+        if not username or not email or len(password) < 6:
+            error = "Please enter a username, email, and a password (at least 6 characters)."
+        else:
+            conn = get_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT user_id FROM users WHERE username = %s OR email = %s",
+                        (username, email),
+                    )
+                    if cur.fetchone():
+                        error = "That username or email is already registered."
+                    else:
+                        pw_hash = generate_password_hash(password)
+                        cur.execute(
+                            "INSERT INTO users (username, email, password_hash) VALUES (%s, %s, %s)",
+                            (username, email, pw_hash),
+                        )
+                        conn.commit()
+                        session["user"] = {
+                            "user_id": cur.lastrowid,
+                            "username": username,
+                            "user_role": "user",
+                        }
+                        return redirect(url_for("index"))
+            finally:
+                conn.close()
+
+    return render_template("auth_user.html", mode="register", error=error)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("user"):
+        return redirect(url_for("index"))
+
+    error = None
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT user_id, username, password_hash, user_role FROM users WHERE email = %s",
+                    (email,),
+                )
+                user = cur.fetchone()
+        finally:
+            conn.close()
+
+        if user and check_password_hash(user["password_hash"], password):
+            session["user"] = {
+                "user_id": user["user_id"],
+                "username": user["username"],
+                "user_role": user["user_role"],
+            }
+            if user["user_role"] == "admin":
+                session["is_admin"] = True
+            next_url = request.args.get("next") or ""
+            if next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url)
+            return redirect(url_for("index"))
+        error = "Invalid email or password."
+
+    return render_template("auth_user.html", mode="login", error=error)
 
 
 @app.route("/logout")
 def logout():
     session.pop("is_admin", None)
+    session.pop("user", None)
     return redirect(url_for("index"))
 
 
@@ -167,6 +252,7 @@ def index():
 
 @app.route("/dorm/<int:dorm_id>")
 def dorm_detail(dorm_id):
+    user = session.get("user")
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -175,18 +261,46 @@ def dorm_detail(dorm_id):
             if dorm is None:
                 abort(404)
             lists = {key: fetch_names(cur, sql, dorm_id) for key, sql in LIST_SQL.items()}
+
+            cur.execute(
+                """
+                SELECT r.review_id, r.user_id, r.rating, r.comment, r.updated_at, u.username, u.is_verified
+                FROM reviews r
+                JOIN users u ON u.user_id = r.user_id
+                WHERE r.dorm_id = %s
+                ORDER BY r.updated_at DESC
+                """,
+                (dorm_id,),
+            )
+            reviews = cur.fetchall()
+
+            is_saved = False
+            user_review = None
+            if user:
+                cur.execute(
+                    "SELECT 1 FROM saved_dorms WHERE user_id = %s AND dorm_id = %s",
+                    (user["user_id"], dorm_id),
+                )
+                is_saved = cur.fetchone() is not None
+                for rev in reviews:
+                    if rev["user_id"] == user["user_id"]:
+                        user_review = rev
+                        break
     finally:
         conn.close()
 
-    # "None" as a rate inclusion means utilities are billed separately
+    avg_rating = (
+        round(sum(r["rating"] for r in reviews) / len(reviews), 1)
+        if reviews
+        else None
+    )
+
     utilities_separate = any(i.strip().lower() == "none" for i in lists["inclusions"])
     lists["inclusions"] = [i for i in lists["inclusions"] if i.strip().lower() != "none"]
 
-    # Full address, skipping blank parts
     parts = (dorm["street"], dorm["purok"], dorm["sitio"], dorm["barangay"], dorm["city"])
     address = ", ".join(p for p in parts if p)
 
-    # Landlord details ONLY with consent; otherwise they never reach the page
     landlord = None
     if dorm["consent_to_display"]:
         landlord = {
@@ -203,8 +317,118 @@ def dorm_detail(dorm_id):
         landlord=landlord,
         fb_link=safe_link(dorm["dorm_fb_page"]),
         utilities_separate=utilities_separate,
+        reviews=reviews,
+        avg_rating=avg_rating,
+        is_saved=is_saved,
+        user_review=user_review,
         **lists,
     )
+
+
+@app.route("/dorm/<int:dorm_id>/review", methods=["POST"])
+def submit_review(dorm_id):
+    user = session.get("user")
+    if not user:
+        return redirect(url_for("login", next=url_for("dorm_detail", dorm_id=dorm_id)))
+
+    rating_str = request.form.get("rating") or ""
+    comment = (request.form.get("comment") or "").strip()
+
+    if rating_str.isdigit() and 1 <= int(rating_str) <= 5 and comment:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO reviews (dorm_id, user_id, rating, comment)
+                    VALUES (%s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment)
+                    """,
+                    (dorm_id, user["user_id"], int(rating_str), comment),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    return redirect(url_for("dorm_detail", dorm_id=dorm_id))
+
+
+@app.route("/dorm/<int:dorm_id>/review/delete", methods=["POST"])
+def delete_review(dorm_id):
+    user = session.get("user")
+    if not user:
+        return redirect(url_for("login"))
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM reviews WHERE dorm_id = %s AND user_id = %s",
+                (dorm_id, user["user_id"]),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("dorm_detail", dorm_id=dorm_id))
+
+
+@app.route("/dorm/<int:dorm_id>/save", methods=["POST"])
+def toggle_save_dorm(dorm_id):
+    user = session.get("user")
+    if not user:
+        return redirect(url_for("login", next=url_for("dorm_detail", dorm_id=dorm_id)))
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM saved_dorms WHERE user_id = %s AND dorm_id = %s",
+                (user["user_id"], dorm_id),
+            )
+            if cur.fetchone():
+                cur.execute(
+                    "DELETE FROM saved_dorms WHERE user_id = %s AND dorm_id = %s",
+                    (user["user_id"], dorm_id),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO saved_dorms (user_id, dorm_id) VALUES (%s, %s)",
+                    (user["user_id"], dorm_id),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("dorm_detail", dorm_id=dorm_id))
+
+
+@app.route("/saved")
+def saved_dorms():
+    user = session.get("user")
+    if not user:
+        return redirect(url_for("login", next=url_for("saved_dorms")))
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT d.*, rct.rate_charge_type_name, l.barangay, l.city, s.saved_at
+                FROM saved_dorms s
+                JOIN Dorm d ON d.dorm_id = s.dorm_id
+                JOIN rate_charge_type rct ON rct.rate_charge_type_id = d.rate_charge_type_id
+                JOIN dormlocation l ON l.dormlocation_id = d.dormlocation_id
+                WHERE s.user_id = %s
+                ORDER BY s.saved_at DESC
+                """,
+                (user["user_id"],),
+            )
+            dorms = cur.fetchall()
+    finally:
+        conn.close()
+
+    return render_template("saved.html", dorms=dorms)
 
 
 # ---------- Admin: add, edit & delete a dorm ----------
