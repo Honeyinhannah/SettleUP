@@ -156,6 +156,9 @@
       <div class="card-body">
         <h2 class="card-title">{{ d.dorm_name }}</h2>
         <p class="card-loc">{% if d.sitio %}{{ d.sitio }}, {% endif %}{{ d.barangay }}, {{ d.city }}</p>
+        <p class="card-note">
+          {% if d.is_verified %}Posted by the verified landlord or caretaker.{% else %}Shared by a student. Confirm details with the dorm before paying.{% endif %}
+        </p>
 
         <div class="badges">
           {% if d.dormer_type %}<span class="badge">{{ d.dormer_type }}</span>{% endif %}

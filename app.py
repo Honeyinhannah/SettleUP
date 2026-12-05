@@ -1015,6 +1015,39 @@ def delete_dorm(dorm_id):
 
     return render_template("confirm_delete.html", dorm=dorm, error=error)
 
+# ---------- My Listings dashboard ----------
+
+@app.route("/my-listings")
+def my_listings():
+    user = session.get("user")
+    admin = is_current_user_admin()
+    if not user and not admin:
+        return redirect(url_for("login", next=url_for("my_listings")))
+
+    sql = """
+        SELECT d.dorm_id, d.dorm_name, d.dorm_min_rate, d.dorm_max_rate, d.user_id,
+               rct.rate_charge_type_name, l.sitio, l.barangay, l.city
+        FROM Dorm d
+        JOIN rate_charge_type rct ON rct.rate_charge_type_id = d.rate_charge_type_id
+        JOIN dormlocation l       ON l.dormlocation_id = d.dormlocation_id
+    """
+    params = ()
+    if not admin:
+        # Regular users only see the dorms they uploaded
+        sql += " WHERE d.user_id = %s"
+        params = (user["user_id"],)
+    sql += " ORDER BY d.dorm_id DESC"
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            dorms = cur.fetchall()
+            enrich_dorms_metadata(cur, dorms)
+    finally:
+        conn.close()
+
+    return render_template("my_listings.html", dorms=dorms, showing_all=admin)
 
 # ---------- Landlord Verification Workflow ----------
 

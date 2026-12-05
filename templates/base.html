@@ -29,6 +29,9 @@
       {% if current_user %}
         <a href="{{ url_for('saved_dorms') }}" class="nav-link">Saved</a>
         <span class="nav-user-pill">
+                  {% if current_user or is_admin %}
+        <a href="{{ url_for('my_listings') }}" class="nav-link">My Listings</a>
+      {% endif %}
           {{ current_user.username }}{% if is_admin %} · Admin{% elif current_user.is_verified %} · ✓ Landlord{% endif %}
         </span>
       {% else %}

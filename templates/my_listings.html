@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}My listings · SettleUP{% endblock %}
+
+{% block content %}
+<div class="detail-top">
+  <a href="{{ url_for('index') }}" class="back">← All dorms</a>
+</div>
+
+<div class="listings-head">
+  <h1>{% if showing_all %}All listings{% else %}My listings{% endif %}</h1>
+  <a href="{{ url_for('add_dorm') }}" class="btn">+ List a Dorm</a>
+</div>
+{% if showing_all %}
+  <p class="muted">You're signed in as an admin, so you can edit or delete every listing.</p>
+{% endif %}
+
+{% if dorms %}
+  {% for d in dorms %}
+    <section class="panel listing-row">
+      <div class="listing-info">
+        <h2><a href="{{ url_for('dorm_detail', dorm_id=d.dorm_id) }}">{{ d.dorm_name }}</a></h2>
+        <p class="muted">{% if d.sitio %}{{ d.sitio }}, {% endif %}{{ d.barangay }}, {{ d.city }}</p>
+        <p><strong>{{ d|price }}</strong> <span class="per">{{ d.rate_charge_type_name }}</span></p>
+        <div class="badges">
+          {% if d.is_verified %}
+            <span class="badge badge-yes">✓ Landlord Posting</span>
+          {% else %}
+            <span class="badge">Student Posting</span>
+          {% endif %}
+          {% if showing_all %}
+            <span class="badge">{% if d.owner_username %}by {{ d.owner_username }}{% else %}Original data{% endif %}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="listing-actions">
+        <a href="{{ url_for('edit_dorm', dorm_id=d.dorm_id) }}" class="btn">Edit</a>
+        <a href="{{ url_for('delete_dorm', dorm_id=d.dorm_id) }}" class="btn btn-outline">Delete</a>
+      </div>
+    </section>
+  {% endfor %}
+{% else %}
+  <section class="panel" style="text-align:center; padding:2.5rem 1rem;">
+    <p class="muted">You haven't listed any dorms yet.</p>
+    <a href="{{ url_for('add_dorm') }}" class="btn">+ List your first dorm</a>
+  </section>
+{% endif %}
+{% endblock %}

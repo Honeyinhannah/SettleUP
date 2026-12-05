@@ -584,3 +584,40 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; acc
   margin-bottom: 1rem;
 }
 .filter-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+/* ---------- Card provenance note ---------- */
+.card-note {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
+  margin: -0.5rem 0 0.75rem;
+}
+
+/* ---------- My Listings ---------- */
+.listings-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.listings-head .btn { width: auto; }
+.listing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.listing-info { flex: 1; min-width: 220px; }
+.listing-info h2 { margin: 0 0 0.25rem; }
+.listing-info p { margin: 0.15rem 0; }
+.listing-info .badges { margin: 0.5rem 0 0; }
+.listing-actions { display: flex; gap: 0.5rem; }
+.listing-actions .btn { width: auto; }
+.card-note {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
+  margin: -0.5rem 0 0.75rem;
+}
