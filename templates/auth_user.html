@@ -2,38 +2,56 @@
 {% block title %}{{ "Sign up" if mode == "register" else "Log in" }} · SettleUP{% endblock %}
 
 {% block content %}
-<section class="panel" style="max-width:420px;margin:2rem auto;">
-  <h1>{{ "Create student account" if mode == "register" else "Student log in" }}</h1>
-  {% if error %}<p style="color:#b00020;">{{ error }}</p>{% endif %}
+<section class="panel" style="max-width:460px; margin:2.5rem auto;">
+  <h1 style="margin-top:0;">{{ "Create your SettleUP account" if mode == "register" else "Welcome back" }}</h1>
+  <p class="muted" style="margin-bottom:1.25rem;">
+    {{ "Join UP Mindanao students and verified landlords." if mode == "register" else "Log in to manage your saved dorms, listings, and reviews." }}
+  </p>
+
+  {% if error %}<div class="errors">{{ error }}</div>{% endif %}
 
   <form method="post">
     {% if mode == "register" %}
-      <label style="display:block;margin-bottom:0.75rem;">
-        Username
-        <input type="text" name="username" required style="width:100%;padding:8px;margin-top:4px;">
+      <div class="field">
+        <span>I am signing up as a…</span>
+        <div class="pill-group" style="margin-top:0.35rem;">
+          <label class="pill-option" style="flex:1; text-align:center;">
+            <input type="radio" name="account_type" value="student" checked>
+            <span style="display:block;">UPMin Student</span>
+          </label>
+          <label class="pill-option" style="flex:1; text-align:center;">
+            <input type="radio" name="account_type" value="landlord">
+            <span style="display:block;">Dorm Landlord</span>
+          </label>
+        </div>
+      </div>
+
+      <label class="field">
+        <span>Username</span>
+        <input type="text" name="username" required placeholder="e.g. isko_mintal">
       </label>
     {% endif %}
 
-    <label style="display:block;margin-bottom:0.75rem;">
-      Email
-      <input type="email" name="email" required style="width:100%;padding:8px;margin-top:4px;">
+    <label class="field">
+      <span>Email</span>
+      <input type="email" name="email" required placeholder="name@example.com">
     </label>
 
-    <label style="display:block;margin-bottom:1rem;">
-      Password
-      <input type="password" name="password" required minlength="6" style="width:100%;padding:8px;margin-top:4px;">
+    <label class="field">
+      <span>Password</span>
+      <input type="password" name="password" required minlength="6" placeholder="At least 6 characters">
     </label>
 
-    <button type="submit" style="background:#7B1113;color:#fff;border:none;padding:10px 18px;border-radius:6px;cursor:pointer;width:100%;">
-      {{ "Sign up" if mode == "register" else "Log in" }}
+    <button type="submit" class="btn btn-maroon btn-full" style="margin-top:0.5rem;">
+      {{ "Create account" if mode == "register" else "Log in" }}
     </button>
   </form>
 
-  <p class="muted" style="margin-top:1rem;">
+  <p class="muted" style="margin-top:1.25rem; text-align:center; font-size:0.9rem;">
     {% if mode == "register" %}
       Already have an account? <a href="{{ url_for('login') }}">Log in</a>
     {% else %}
-      New here? <a href="{{ url_for('register') }}">Create an account</a>
+      New to SettleUP? <a href="{{ url_for('register') }}">Create an account</a>
     {% endif %}
   </p>
 </section>

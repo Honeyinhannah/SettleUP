@@ -6,147 +6,225 @@
   {% if items %}
     <ul class="tags">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
   {% else %}
-    <p class="muted">{{ empty }}</p>
+    <p class="muted" style="margin-top:0.5rem;">{{ empty }}</p>
   {% endif %}
 {% endmacro %}
 
 <div class="detail-top">
-  <a href="{{ url_for('index') }}" class="back">← All dorms</a>
-  <div>
+  <a href="{{ url_for('index') }}" class="back">← Back to all dorms</a>
+  <div style="display:flex; gap:0.6rem; align-items:center;">
     {% if current_user %}
-      <form method="post" action="{{ url_for('toggle_save_dorm', dorm_id=dorm.dorm_id) }}" style="display:inline;">
-        <button type="submit" style="background:none;border:1px solid #7B1113;color:#7B1113;padding:4px 10px;border-radius:6px;cursor:pointer;">
+      <form method="post" action="{{ url_for('toggle_save_dorm', dorm_id=dorm.dorm_id) }}" style="margin:0;">
+        <button type="submit" class="btn btn-outline" style="padding:0.45rem 0.9rem; font-size:0.86rem;">
           {{ "★ Saved" if is_saved else "☆ Save dorm" }}
         </button>
       </form>
     {% else %}
-      <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}">☆ Save dorm</a>
+      <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}" class="btn btn-outline" style="padding:0.45rem 0.9rem; font-size:0.86rem;">☆ Save dorm</a>
     {% endif %}
 
-    {% if is_admin %}
-      · <a href="{{ url_for('edit_dorm', dorm_id=dorm.dorm_id) }}">Edit dorm</a>
-      · <a href="{{ url_for('delete_dorm', dorm_id=dorm.dorm_id) }}">Delete</a>
+    {% if can_manage %}
+      <a href="{{ url_for('edit_dorm', dorm_id=dorm.dorm_id) }}" class="btn btn-outline" style="padding:0.45rem 0.9rem; font-size:0.86rem;">Edit</a>
+      <a href="{{ url_for('delete_dorm', dorm_id=dorm.dorm_id) }}" class="btn btn-maroon" style="padding:0.45rem 0.9rem; font-size:0.86rem;">Delete</a>
     {% endif %}
   </div>
 </div>
 
-<h1>{{ dorm.dorm_name }}</h1>
-<p class="price-big">
-  {{ dorm|price }} <span class="per">{{ dorm.rate_charge_type_name }}</span>
-  {% if avg_rating %}
-    · <span>★ {{ avg_rating }} ({{ reviews|length }} review{{ 's' if reviews|length != 1 }})</span>
-  {% endif %}
-</p>
+{% if dorm.cover_image %}
+  <img src="{{ dorm.cover_image }}" alt="{{ dorm.dorm_name }}" class="detail-hero-img">
+{% endif %}
 
-<section class="panel">
-  <h2>Location</h2>
-  <p>{{ address }}</p>
-  {% if dorm.landmark %}<p class="muted">Landmark: {{ dorm.landmark }}</p>{% endif %}
-</section>
+<div class="detail-layout">
+  <!-- LEFT COLUMN: Room types, inclusions, policies, reviews -->
+  <div class="detail-main">
+    <div class="detail-header-block">
+      <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+        {% if dorm.is_verified %}
+          <span class="badge" style="background:var(--green); color:#fff; font-weight:700;">✓ Landlord Posting</span>
+        {% else %}
+          <span class="badge" style="background:var(--maroon-soft); color:var(--maroon); font-weight:600;">Student Posting</span>
+        {% endif %}
+        {% if avg_rating %}
+          <span style="font-weight:700; font-size:0.9rem;">★ {{ avg_rating }} <span class="muted">({{ reviews|length }} review{{ 's' if reviews|length != 1 }})</span></span>
+        {% endif %}
+      </div>
+      <h1>{{ dorm.dorm_name }}</h1>
+      <p class="muted" style="margin:0;">{{ address }}</p>
+      {% if dorm.landmark %}<p class="muted" style="margin:0.2rem 0 0; font-size:0.88rem;">Landmark: {{ dorm.landmark }}</p>{% endif %}
+    </div>
 
-<section class="panel">
-  <h2>Rates</h2>
-  <dl class="facts">
-    <dt>How it's charged</dt><dd>{{ dorm.rate_charge_type_name }}</dd>
-    <dt>Monthly rate</dt><dd>{{ dorm|price }}</dd>
-    <dt>Advance</dt>
-    <dd>{% if dorm.advance_months %}{{ dorm.advance_months }} month{{ 's' if dorm.advance_months != 1 }}{% else %}None{% endif %}</dd>
-    <dt>Security deposit</dt>
-    <dd>{% if dorm.security_deposit %}{{ dorm.security_deposit|peso }}{% else %}None{% endif %}</dd>
-    <dt>Minimum stay</dt><dd>{{ dorm.min_stay_type or "Not specified" }}</dd>
-  </dl>
-  {% if dorm.rate_notes %}<p class="note">{{ dorm.rate_notes }}</p>{% endif %}
-</section>
-
-<section class="panel">
-  <h2>Included in the rent</h2>
-  {% if inclusions %}{{ tag_list(inclusions) }}{% endif %}
-  {% if utilities_separate %}
-    <p class="note">Utilities are billed separately.</p>
-  {% elif not inclusions %}
-    <p class="muted">Not specified</p>
-  {% endif %}
-</section>
-
-<section class="panel"><h2>Room types</h2>{{ tag_list(room_types) }}</section>
-<section class="panel"><h2>Bed types</h2>{{ tag_list(bed_types) }}</section>
-<section class="panel"><h2>Amenities</h2>{{ tag_list(amenities) }}</section>
-<section class="panel"><h2>Safety features</h2>{{ tag_list(safety_features) }}</section>
-
-<section class="panel">
-  <h2>House policies</h2>
-  <dl class="facts">
-    <dt>Who can stay</dt><dd>{{ dorm.dormer_type or "Not specified" }}</dd>
-    <dt>Curfew</dt><dd>{{ dorm.curfew_type or "Not specified" }}</dd>
-    <dt>Visitors</dt><dd>{{ dorm.visitor_policy_type or "Not specified" }}</dd>
-    <dt>Cooking in room</dt><dd>{{ dorm.room_cook_policy or "Not specified" }}</dd>
-    <dt>Pets</dt><dd>{{ dorm.pets_allowed or "Not specified" }}</dd>
-  </dl>
-</section>
-
-<section class="panel">
-  <h2>Contact</h2>
-  {% if dorm.contact_number %}
-    <p>Phone: <a href="tel:{{ dorm.contact_number }}">{{ dorm.contact_number }}</a></p>
-  {% endif %}
-  {% if fb_link %}
-    <p><a href="{{ fb_link }}" target="_blank" rel="noopener">Facebook page ↗</a></p>
-  {% endif %}
-  {% if landlord %}
-    <p>{{ dorm.role_name }}: {{ landlord.name }}
-      {% if landlord.link %} · <a href="{{ landlord.link }}" target="_blank" rel="noopener">Profile ↗</a>{% endif %}
-    </p>
-  {% else %}
-    <p class="muted">The {{ dorm.role_name|lower }} prefers not to share personal details.</p>
-  {% endif %}
-</section>
-
-<section class="panel">
-  <h2>Student reviews</h2>
-  {% if current_user %}
-    <form method="post" action="{{ url_for('submit_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1.25rem;">
-      <label style="display:block;margin-bottom:0.5rem;">
-        <strong>{{ "Update your rating" if user_review else "Leave a rating" }}:</strong>
-        <select name="rating" required style="margin-left:0.5rem;padding:4px 8px;">
-          {% for stars in [5, 4, 3, 2, 1] %}
-            <option value="{{ stars }}" {% if user_review and user_review.rating == stars %}selected{% endif %}>
-              {{ "★" * stars }} ({{ stars }}/5)
-            </option>
+    <section class="panel">
+      <h2>What's Included in Your Stay</h2>
+      <p class="panel-sub">Utilities and services covered in your monthly rent.</p>
+      {% if inclusions %}
+        <div class="highlight-grid">
+          {% for inc in inclusions %}
+            <div class="highlight-card">
+              <strong>✓ {{ inc }}</strong>
+              <span>Included in rent</span>
+            </div>
           {% endfor %}
-        </select>
-      </label>
-      <textarea name="comment" rows="3" required placeholder="Share your experience staying here..." style="width:100%;padding:8px;border-radius:6px;border:1px solid #ccc;">{{ user_review.comment if user_review else '' }}</textarea>
-      <div style="margin-top:0.5rem;display:flex;gap:0.75rem;align-items:center;">
-        <button type="submit" style="background:#7B1113;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;">
-          {{ "Update review" if user_review else "Post review" }}
-        </button>
-      </div>
-    </form>
-    {% if user_review %}
-      <form method="post" action="{{ url_for('delete_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1rem;">
-        <button type="submit" style="background:none;border:none;color:#7B1113;text-decoration:underline;cursor:pointer;padding:0;">
-          Delete my review
-        </button>
-      </form>
-    {% endif %}
-  {% else %}
-    <p class="muted" style="margin-bottom:1rem;">
-      <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}">Log in</a> or
-      <a href="{{ url_for('register') }}">sign up</a> to leave a review.
-    </p>
-  {% endif %}
+        </div>
+      {% endif %}
+      {% if utilities_separate %}
+        <p class="note">Utilities (water / electricity) are billed separately.</p>
+      {% elif not inclusions %}
+        <p class="muted">Not specified</p>
+      {% endif %}
+    </section>
 
-  {% if reviews %}
-    {% for r in reviews %}
-      <div style="border-top:1px solid #eee;padding:0.75rem 0;">
-        <strong>{{ r.username }}</strong>
-        {% if r.is_verified %}<span style="color:#0a7d32;font-size:0.85em;">✓ Verified</span>{% endif %}
-        · <span>{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
-        <p style="margin:0.35rem 0 0;">{{ r.comment }}</p>
+    <section class="panel">
+      <h2>Rooms &amp; Sleeping Setup</h2>
+      <p class="panel-sub">Available room configurations and bed types.</p>
+      <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Room Types</strong>
+      {{ tag_list(room_types) }}
+      <div style="margin-top:1rem;">
+        <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Bed Types</strong>
+        {{ tag_list(bed_types) }}
       </div>
-    {% endfor %}
-  {% else %}
-    <p class="muted">No reviews yet. Be the first to share your experience!</p>
-  {% endif %}
-</section>
+    </section>
+
+    <section class="panel">
+      <h2>Amenities &amp; Safety</h2>
+      <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Amenities</strong>
+      {{ tag_list(amenities) }}
+      <div style="margin-top:1rem;">
+        <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Safety Features</strong>
+        {{ tag_list(safety_features) }}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>House Policies &amp; Terms</h2>
+      <dl class="facts">
+        <dt>Who can stay</dt><dd>{{ dorm.dormer_type or "Not specified" }}</dd>
+        <dt>Curfew</dt><dd>{{ dorm.curfew_type or "Not specified" }}</dd>
+        <dt>Visitors</dt><dd>{{ dorm.visitor_policy_type or "Not specified" }}</dd>
+        <dt>Cooking in room</dt><dd>{{ dorm.room_cook_policy or "Not specified" }}</dd>
+        <dt>Pets</dt><dd>{{ dorm.pets_allowed or "Not specified" }}</dd>
+        <dt>Minimum stay</dt><dd>{{ dorm.min_stay_type or "Not specified" }}</dd>
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>Student Reviews</h2>
+      {% if current_user %}
+        <form method="post" action="{{ url_for('submit_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1.25rem;">
+          <label class="field">
+            <span>{{ "Update your rating" if user_review else "Rate your experience" }}</span>
+            <select name="rating" required style="max-width:220px;">
+              {% for stars in [5, 4, 3, 2, 1] %}
+                <option value="{{ stars }}" {% if user_review and user_review.rating == stars %}selected{% endif %}>
+                  {{ "★" * stars }} ({{ stars }}/5)
+                </option>
+              {% endfor %}
+            </select>
+          </label>
+          <div class="field">
+            <textarea name="comment" rows="3" required placeholder="How was the internet, water pressure, landlord, and commute to UPMin?">{{ user_review.comment if user_review else '' }}</textarea>
+          </div>
+          <div style="display:flex; gap:0.75rem; align-items:center;">
+            <button type="submit" class="btn btn-maroon">{{ "Update review" if user_review else "Post review" }}</button>
+          </div>
+        </form>
+        {% if user_review %}
+          <form method="post" action="{{ url_for('delete_review', dorm_id=dorm.dorm_id) }}" style="margin-bottom:1rem;">
+            <button type="submit" style="background:none;border:none;color:var(--maroon);text-decoration:underline;cursor:pointer;padding:0;font-size:0.86rem;">
+              Delete my review
+            </button>
+          </form>
+        {% endif %}
+      {% else %}
+        <p class="muted" style="margin-bottom:1rem;">
+          <a href="{{ url_for('login', next=url_for('dorm_detail', dorm_id=dorm.dorm_id)) }}">Log in</a> or
+          <a href="{{ url_for('register') }}">sign up</a> to share a student review.
+        </p>
+      {% endif %}
+
+      {% if reviews %}
+        {% for r in reviews %}
+          <div style="border-top:1px solid var(--border); padding:0.9rem 0;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <strong>{{ r.username }}</strong>
+                {% if r.is_verified %}<span style="color:var(--green); font-size:0.82rem; font-weight:600;">✓ Verified</span>{% endif %}
+              </div>
+              <span style="color:var(--gold);">{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
+            </div>
+            <p style="margin:0.4rem 0 0; color:var(--text-secondary);">{{ r.comment }}</p>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted">No reviews yet. Be the first UPMin student to review this place!</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- RIGHT STICKY SIDEBAR: Rates, Contact Box & Listing Provenance (Matches Screenshot 2!) -->
+  <aside class="detail-sidebar">
+    <div class="sidebar-card">
+      <div class="sidebar-price-label">Starting from</div>
+      <div class="sidebar-price">{{ dorm|price }}</div>
+      <div class="sidebar-charge">{{ dorm.rate_charge_type_name }}</div>
+
+      <div class="contact-row">
+        <span>Advance</span>
+        <strong>{% if dorm.advance_months %}{{ dorm.advance_months }} month{{ 's' if dorm.advance_months != 1 }}{% else %}None{% endif %}</strong>
+      </div>
+      <div class="contact-row">
+        <span>Security deposit</span>
+        <strong>{% if dorm.security_deposit %}{{ dorm.security_deposit|peso }}{% else %}None{% endif %}</strong>
+      </div>
+
+      {% if dorm.rate_notes %}
+        <p class="note">{{ dorm.rate_notes }}</p>
+      {% endif %}
+
+      <hr class="sidebar-divider">
+
+      <div class="contact-row">
+        <span>Contact person</span>
+        <strong>{% if landlord %}{{ landlord.name }}{% else %}Hidden by {{ dorm.role_name|lower }}{% endif %}</strong>
+      </div>
+      <div class="contact-row">
+        <span>Role</span>
+        <strong>{{ dorm.role_name }}</strong>
+      </div>
+      {% if dorm.contact_number %}
+        <div class="contact-row">
+          <span>Mobile</span>
+          <strong><a href="tel:{{ dorm.contact_number }}">{{ dorm.contact_number }}</a></strong>
+        </div>
+      {% endif %}
+
+      <div class="sidebar-actions">
+        {% if dorm.contact_number %}
+          <a href="tel:{{ dorm.contact_number }}" class="btn">Call</a>
+        {% endif %}
+        {% if fb_link %}
+          <a href="{{ fb_link }}" target="_blank" rel="noopener" class="btn btn-outline">Facebook ↗</a>
+        {% elif landlord and landlord.link %}
+          <a href="{{ landlord.link }}" target="_blank" rel="noopener" class="btn btn-outline">Profile ↗</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="sidebar-card" style="padding:1.1rem 1.35rem;">
+      <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:0.35rem;">
+        Listing Source
+      </div>
+      {% if dorm.is_verified %}
+        <div style="font-weight:700; color:var(--green);">✓ Verified Landlord Posting</div>
+        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
+          Submitted and verified by the property owner or authorized caretaker.
+        </p>
+      {% else %}
+        <div style="font-weight:700; color:var(--maroon);">Student-Crowdsourced Posting</div>
+        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
+          Shared by {{ dorm.owner_username or 'a UP Mindanao student' }} to help fellow Iskolar ng Bayan.
+        </p>
+      {% endif %}
+    </div>
+  </aside>
+</div>
 {% endblock %}

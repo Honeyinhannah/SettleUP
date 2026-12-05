@@ -4,33 +4,46 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#7B1113">
-  <title>{% block title %}SettleUP{% endblock %}</title>
+  <title>{% block title %}SettleUP · UP Mindanao Housing{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="site-header">
-    <a href="{{ url_for('index') }}" class="logo">SettleUP</a>
+    <a href="{{ url_for('index') }}" class="logo">
+      SettleUP <span class="logo-badge">UPMin</span>
+    </a>
     <nav class="nav-actions">
-      {% if current_user %}
-        <a href="{{ url_for('saved_dorms') }}" class="nav-link">Saved</a>
-        <span class="nav-link nav-muted">Hi, {{ current_user.username }}</span>
-      {% else %}
-        <a href="{{ url_for('login') }}" class="nav-link">Log in</a>
-        <a href="{{ url_for('register') }}" class="nav-link">Sign up</a>
+      {% if current_user or is_admin %}
+        <a href="{{ url_for('add_dorm') }}" class="nav-link nav-cta">+ List a Dorm</a>
       {% endif %}
 
       {% if is_admin %}
-        <a href="{{ url_for('add_dorm') }}" class="nav-link">+ Add dorm</a>
+        <a href="{{ url_for('admin_verifications') }}" class="nav-link">
+          Verifications{% if pending_verifications_count %} <span class="filter-count-dot" style="background:#fff; color:var(--maroon);">{{ pending_verifications_count }}</span>{% endif %}
+        </a>
+      {% elif current_user and not current_user.is_verified %}
+        <a href="{{ url_for('verify_landlord') }}" class="nav-link">Verify Landlord</a>
+      {% endif %}
+
+      {% if current_user %}
+        <a href="{{ url_for('saved_dorms') }}" class="nav-link">Saved</a>
+        <span class="nav-user-pill">
+          {{ current_user.username }}{% if is_admin %} · Admin{% elif current_user.is_verified %} · ✓ Landlord{% endif %}
+        </span>
       {% else %}
-        <a href="{{ url_for('admin_login') }}" class="nav-link nav-muted">Admin</a>
+        <a href="{{ url_for('login') }}" class="nav-link">Log in</a>
+        <a href="{{ url_for('register') }}" class="nav-link nav-cta">Sign up</a>
       {% endif %}
 
       {% if current_user or is_admin %}
-        <a href="{{ url_for('logout') }}" class="nav-link nav-muted">Log out</a>
+        <a href="{{ url_for('logout') }}" class="nav-link">Log out</a>
       {% endif %}
     </nav>
   </header>
+
+  {% block hero %}{% endblock %}
+
   <main class="container">
     {% block content %}{% endblock %}
   </main>

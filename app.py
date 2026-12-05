@@ -16,25 +16,62 @@ app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY") or os.urandom(24)
 
 
-# ---------- Auth ----------
+# ---------- Auth & RBAC ----------
+
+def is_current_user_admin():
+    user = session.get("user")
+    return bool(session.get("is_admin") or (user and user.get("user_role") == "admin"))
+
+
+def can_manage_dorm(dorm_owner_id):
+    user = session.get("user")
+    if is_current_user_admin():
+        return True
+    if user and dorm_owner_id is not None and user["user_id"] == dorm_owner_id:
+        return True
+    return False
+
 
 @app.context_processor
 def inject_auth():
+    user = session.get("user")
+    pending_count = 0
+    if user or is_current_user_admin():
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                if user:
+                    cur.execute("SELECT is_verified, user_role FROM users WHERE user_id = %s", (user["user_id"],))
+                    row = cur.fetchone()
+                    if row:
+                        user["is_verified"] = bool(row["is_verified"])
+                        user["user_role"] = row["user_role"]
+                        session["user"] = user
+                if is_current_user_admin():
+                    cur.execute("SELECT COUNT(*) AS n FROM verification_requests WHERE status = 'pending'")
+                    pending_count = cur.fetchone()["n"]
+        except Exception:
+            pass
+        finally:
+            conn.close()
+
     return {
-        "is_admin": bool(session.get("is_admin")),
-        "current_user": session.get("user"),
+        "is_admin": is_current_user_admin(),
+        "current_user": user,
+        "pending_verifications_count": pending_count,
     }
 
 
 @app.before_request
-def protect_admin_routes():
-    if request.path.startswith("/admin/") and request.path != "/admin/login" and not session.get("is_admin"):
-        return redirect(url_for("admin_login", next=request.path))
+def protect_dorm_management_routes():
+    if request.path.startswith("/admin/") and request.path != "/admin/login":
+        if not session.get("user") and not session.get("is_admin"):
+            return redirect(url_for("login", next=request.path))
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
-    if session.get("is_admin"):
+    if is_current_user_admin():
         return redirect(url_for("index"))
 
     error = None
@@ -62,6 +99,7 @@ def register():
         username = (request.form.get("username") or "").strip()
         email = (request.form.get("email") or "").strip().lower()
         password = request.form.get("password") or ""
+        account_type = request.form.get("account_type") or "student"
 
         if not username or not email or len(password) < 6:
             error = "Please enter a username, email, and a password (at least 6 characters)."
@@ -86,7 +124,10 @@ def register():
                             "user_id": cur.lastrowid,
                             "username": username,
                             "user_role": "user",
+                            "is_verified": False,
                         }
+                        if account_type == "landlord":
+                            return redirect(url_for("verify_landlord"))
                         return redirect(url_for("index"))
             finally:
                 conn.close()
@@ -108,7 +149,7 @@ def login():
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT user_id, username, password_hash, user_role FROM users WHERE email = %s",
+                    "SELECT user_id, username, password_hash, user_role, is_verified FROM users WHERE email = %s",
                     (email,),
                 )
                 user = cur.fetchone()
@@ -120,6 +161,7 @@ def login():
                 "user_id": user["user_id"],
                 "username": user["username"],
                 "user_role": user["user_role"],
+                "is_verified": bool(user["is_verified"]),
             }
             if user["user_role"] == "admin":
                 session["is_admin"] = True
@@ -163,6 +205,48 @@ def fetch_names(cur, sql, dorm_id):
     return [row["name"] for row in cur.fetchall()]
 
 
+def enrich_dorms_metadata(cur, dorms):
+    """Attach cover_image (from dorm_images) and is_verified / owner_username (from users)."""
+    if not dorms:
+        return dorms
+
+    dorm_ids = [d["dorm_id"] for d in dorms]
+    placeholders = ", ".join(["%s"] * len(dorm_ids))
+
+    cur.execute(
+        f"""
+        SELECT d.dorm_id, u.username AS owner_username, COALESCE(u.is_verified, 0) AS is_verified
+        FROM Dorm d
+        LEFT JOIN users u ON u.user_id = d.user_id
+        WHERE d.dorm_id IN ({placeholders})
+        """,
+        dorm_ids,
+    )
+    owner_map = {row["dorm_id"]: row for row in cur.fetchall()}
+
+    cur.execute(
+        f"""
+        SELECT dorm_id, image_path
+        FROM dorm_images
+        WHERE dorm_id IN ({placeholders})
+        ORDER BY is_cover DESC, dorm_image_id ASC
+        """,
+        dorm_ids,
+    )
+    image_map = {}
+    for row in cur.fetchall():
+        if row["dorm_id"] not in image_map:
+            image_map[row["dorm_id"]] = row["image_path"]
+
+    for d in dorms:
+        meta = owner_map.get(d["dorm_id"], {})
+        d["is_verified"] = bool(meta.get("is_verified", False))
+        d["owner_username"] = meta.get("owner_username")
+        d["cover_image"] = image_map.get(d["dorm_id"])
+
+    return dorms
+
+
 @app.template_filter("peso")
 def peso(value):
     return peso_text(value)
@@ -185,7 +269,8 @@ DETAIL_SQL = """
            lc.landlord_caretaker_firstname, lc.landlord_caretaker_lastname,
            lc.landlord_caretaker_socmed, lc.consent_to_display, r.role_name,
            dp.pets_allowed, dt.dormer_type, cp.curfew_type,
-           vp.visitor_policy_type, rcp.room_cook_policy, ms.min_stay_type
+           vp.visitor_policy_type, rcp.room_cook_policy, ms.min_stay_type,
+           u.username AS owner_username, COALESCE(u.is_verified, 0) AS is_verified
     FROM Dorm d
     JOIN rate_charge_type rct        ON rct.rate_charge_type_id = d.rate_charge_type_id
     JOIN dormlocation l              ON l.dormlocation_id = d.dormlocation_id
@@ -197,6 +282,7 @@ DETAIL_SQL = """
     LEFT JOIN visitor_policy vp      ON vp.visitor_policy_id = dp.visitor_policy_id
     LEFT JOIN room_cooking_policy rcp ON rcp.room_cooking_policy_id = dp.room_cooking_policy_id
     LEFT JOIN min_stay_policy ms     ON ms.min_stay_id = dp.min_stay_id
+    LEFT JOIN users u                ON u.user_id = d.user_id
     WHERE d.dorm_id = %s
 """
 
@@ -245,6 +331,7 @@ def index():
             sql, params = build_query(filters)
             cur.execute(sql, params)
             dorms = cur.fetchall()
+            enrich_dorms_metadata(cur, dorms)
     finally:
         conn.close()
     return render_template("index.html", dorms=dorms, options=options, f=filters)
@@ -261,6 +348,19 @@ def dorm_detail(dorm_id):
             if dorm is None:
                 abort(404)
             lists = {key: fetch_names(cur, sql, dorm_id) for key, sql in LIST_SQL.items()}
+
+            cur.execute(
+                """
+                SELECT image_path FROM dorm_images
+                WHERE dorm_id = %s
+                ORDER BY is_cover DESC, dorm_image_id ASC
+                LIMIT 1
+                """,
+                (dorm_id,),
+            )
+            img_row = cur.fetchone()
+            dorm["cover_image"] = img_row["image_path"] if img_row else None
+            dorm["is_verified"] = bool(dorm.get("is_verified", False))
 
             cur.execute(
                 """
@@ -315,12 +415,13 @@ def dorm_detail(dorm_id):
         dorm=dorm,
         address=address,
         landlord=landlord,
-        fb_link=safe_link(dorm["dorm_fb_page"]),
+        fb_link=safe_link(dorm.get("dorm_fb_page")),
         utilities_separate=utilities_separate,
         reviews=reviews,
         avg_rating=avg_rating,
         is_saved=is_saved,
         user_review=user_review,
+        can_manage=can_manage_dorm(dorm.get("user_id")),
         **lists,
     )
 
@@ -425,13 +526,14 @@ def saved_dorms():
                 (user["user_id"],),
             )
             dorms = cur.fetchall()
+            enrich_dorms_metadata(cur, dorms)
     finally:
         conn.close()
 
     return render_template("saved.html", dorms=dorms)
 
 
-# ---------- Admin: add, edit & delete a dorm ----------
+# ---------- Dorm Management: add, edit & delete (RBAC + Row-Level Ownership) ----------
 
 LOOKUPS = {
     "roles": ("role", "role_id", "role_name"),
@@ -479,6 +581,13 @@ def load_dorm_form(cur, dorm_id):
     if row is None:
         return None, None
 
+    cur.execute(
+        "SELECT image_path FROM dorm_images WHERE dorm_id = %s ORDER BY is_cover DESC, dorm_image_id ASC LIMIT 1",
+        (dorm_id,),
+    )
+    img_row = cur.fetchone()
+    cover_image = img_row["image_path"] if img_row else ""
+
     def s(val):
         return "" if val is None else str(val)
 
@@ -487,10 +596,11 @@ def load_dorm_form(cur, dorm_id):
         "lc_last": s(row["landlord_caretaker_lastname"]),
         "role_id": s(row["role_id"]),
         "lc_socmed": s(row["landlord_caretaker_socmed"]),
-        "consent": "1" if row["consent_to_display"] else "",
+        "consent": "1" if row.get("consent_to_display") else "",
         "dorm_name": s(row["dorm_name"]),
-        "contact_number": s(row["contact_number"]),
-        "fb_page": s(row["dorm_fb_page"]),
+        "cover_image": cover_image,
+        "contact_number": s(row.get("contact_number")),
+        "fb_page": s(row.get("dorm_fb_page")),
         "street": s(row["street"]),
         "purok": s(row["purok"]),
         "sitio": s(row["sitio"]),
@@ -569,6 +679,7 @@ def validate(form, lookups):
         "lc_socmed": link("lc_socmed", "Social media link"),
         "consent": form.get("consent") == "1",
         "dorm_name": required("dorm_name", "Dorm name"),
+        "cover_image": link("cover_image", "Cover photo URL"),
         "fb_page": link("fb_page", "Facebook page link"),
         "street": optional("street"),
         "purok": optional("purok"),
@@ -623,7 +734,7 @@ def validate(form, lookups):
     return d, errors
 
 
-def save_dorm(conn, d):
+def save_dorm(conn, d, owner_user_id=None):
     """Insert everything in ONE transaction. Nothing is permanent until commit()."""
     with conn.cursor() as cur:
         cur.execute(
@@ -644,13 +755,19 @@ def save_dorm(conn, d):
         cur.execute(
             "INSERT INTO Dorm (dorm_name, dorm_min_rate, dorm_max_rate, rate_notes, "
             "rate_charge_type_id, advance_months, security_deposit, dormlocation_id, "
-            "landlord_caretaker_id, contact_number, dorm_fb_page) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "landlord_caretaker_id, contact_number, dorm_fb_page, user_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (d["dorm_name"], d["min_rate"], d["max_rate"], d["rate_notes"],
              d["rate_charge_type_id"], d["advance_months"], d["security_deposit"],
-             location_id, landlord_id, d["contact_number"], d["fb_page"]),
+             location_id, landlord_id, d["contact_number"], d["fb_page"], owner_user_id),
         )
         dorm_id = cur.lastrowid
+
+        if d["cover_image"]:
+            cur.execute(
+                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, TRUE)",
+                (dorm_id, d["cover_image"]),
+            )
 
         cur.execute(
             "INSERT INTO dorm_policies (dorm_id, dormer_type_id, curfew_id, visitor_policy_id, "
@@ -694,6 +811,13 @@ def update_dorm(conn, dorm_id, location_id, landlord_id, d):
              d["contact_number"], d["fb_page"], dorm_id),
         )
 
+        cur.execute("DELETE FROM dorm_images WHERE dorm_id = %s AND is_cover = TRUE", (dorm_id,))
+        if d["cover_image"]:
+            cur.execute(
+                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, TRUE)",
+                (dorm_id, d["cover_image"]),
+            )
+
         cur.execute(
             "UPDATE dorm_policies SET dormer_type_id=%s, curfew_id=%s, visitor_policy_id=%s, "
             "room_cooking_policy_id=%s, min_stay_id=%s, pets_allowed=%s WHERE dorm_id=%s",
@@ -716,6 +840,7 @@ def remove_dorm(conn, dorm_id, location_id, landlord_id):
         for table, _ in JUNCTIONS.values():
             cur.execute(f"DELETE FROM {table} WHERE dorm_id = %s", (dorm_id,))
 
+        cur.execute("DELETE FROM dorm_images WHERE dorm_id = %s", (dorm_id,))
         cur.execute("DELETE FROM dorm_policies WHERE dorm_id = %s", (dorm_id,))
         cur.execute("DELETE FROM Dorm WHERE dorm_id = %s", (dorm_id,))
 
@@ -742,7 +867,9 @@ def add_dorm():
             data, errors = validate(request.form, lookups)
             if not errors:
                 try:
-                    dorm_id = save_dorm(conn, data)
+                    user = session.get("user")
+                    owner_id = user["user_id"] if user else None
+                    dorm_id = save_dorm(conn, data, owner_user_id=owner_id)
                     return redirect(url_for("dorm_detail", dorm_id=dorm_id))
                 except Exception:
                     conn.rollback()
@@ -765,6 +892,8 @@ def edit_dorm(dorm_id):
             existing, form_data = load_dorm_form(cur, dorm_id)
             if existing is None:
                 abort(404)
+            if not can_manage_dorm(existing.get("user_id")):
+                abort(403)
 
         if request.method == "POST":
             form_data = request.form
@@ -804,13 +933,15 @@ def delete_dorm(dorm_id):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT dorm_id, dorm_name, dormlocation_id, landlord_caretaker_id "
+                "SELECT dorm_id, dorm_name, dormlocation_id, landlord_caretaker_id, user_id "
                 "FROM Dorm WHERE dorm_id = %s",
                 (dorm_id,),
             )
             dorm = cur.fetchone()
             if dorm is None:
                 abort(404)
+            if not can_manage_dorm(dorm.get("user_id")):
+                abort(403)
 
         if request.method == "POST":
             try:
@@ -826,7 +957,101 @@ def delete_dorm(dorm_id):
     return render_template("confirm_delete.html", dorm=dorm, error=error)
 
 
-# ---------- Friendly error page ----------
+# ---------- Landlord Verification Workflow ----------
+
+@app.route("/verify", methods=["GET", "POST"])
+def verify_landlord():
+    user = session.get("user")
+    if not user:
+        return redirect(url_for("login", next=url_for("verify_landlord")))
+
+    error = None
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM verification_requests WHERE user_id = %s ORDER BY submitted_at DESC LIMIT 1",
+                (user["user_id"],),
+            )
+            existing_request = cur.fetchone()
+
+            if request.method == "POST":
+                dorm_name = (request.form.get("dorm_name") or "").strip()
+                role_claimed = (request.form.get("role_claimed") or "").strip()
+                proof_notes = (request.form.get("proof_notes") or "").strip()
+
+                if not dorm_name or not proof_notes:
+                    error = "Please enter your dorm name and proof of ownership."
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO verification_requests (user_id, dorm_name, role_claimed, proof_notes)
+                        VALUES (%s, %s, %s, %s)
+                        """,
+                        (user["user_id"], dorm_name, role_claimed, proof_notes),
+                    )
+                    conn.commit()
+                    return redirect(url_for("verify_landlord"))
+    finally:
+        conn.close()
+
+    return render_template("verify_landlord.html", existing_request=existing_request, error=error)
+
+
+@app.route("/admin/verifications")
+def admin_verifications():
+    if not is_current_user_admin():
+        abort(403)
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT vr.*, u.username, u.email
+                FROM verification_requests vr
+                JOIN users u ON u.user_id = vr.user_id
+                ORDER BY FIELD(vr.status, 'pending', 'approved', 'rejected'), vr.submitted_at DESC
+                """
+            )
+            requests_list = cur.fetchall()
+    finally:
+        conn.close()
+
+    return render_template("admin_verifications.html", requests_list=requests_list)
+
+
+@app.route("/admin/verifications/<int:request_id>/<action>", methods=["POST"])
+def decide_verification(request_id, action):
+    if not is_current_user_admin() or action not in ("approve", "reject"):
+        abort(403)
+
+    new_status = "approved" if action == "approve" else "rejected"
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_id FROM verification_requests WHERE request_id = %s", (request_id,))
+            req_row = cur.fetchone()
+            if req_row:
+                cur.execute(
+                    "UPDATE verification_requests SET status = %s, reviewed_at = NOW() WHERE request_id = %s",
+                    (new_status, request_id),
+                )
+                if action == "approve":
+                    cur.execute("UPDATE users SET is_verified = TRUE WHERE user_id = %s", (req_row["user_id"],))
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("admin_verifications"))
+
+
+# ---------- Friendly error pages ----------
+
+@app.errorhandler(403)
+def forbidden(error):
+    return render_template("404.html"), 403
+
 
 @app.errorhandler(404)
 def not_found(error):

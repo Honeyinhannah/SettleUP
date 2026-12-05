@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Landlord Verification · SettleUP{% endblock %}
+
+{% block content %}
+<section class="panel" style="max-width:540px; margin:2rem auto;">
+  <div style="margin-bottom:0.5rem;">
+    <span class="badge badge-yes">Official Property Badge</span>
+  </div>
+  <h1 style="margin-top:0;">Verify as a Dorm Landlord</h1>
+  <p class="muted" style="margin-bottom:1.25rem;">
+    Verified accounts receive the green <strong>✓ Landlord Posting</strong> badge on all their dorm listings so UP Mindanao students know the listing comes straight from management.
+  </p>
+
+  {% if current_user and current_user.is_verified %}
+    <div style="background:var(--green-soft); border:1px solid var(--green-border); padding:1rem; border-radius:10px; color:var(--green);">
+      <strong>✓ Your account is already verified!</strong>
+      <p style="margin:0.35rem 0 0; font-size:0.9rem;">All dorms you list automatically display the Verified Landlord badge.</p>
+    </div>
+    <div style="margin-top:1rem;">
+      <a href="{{ url_for('add_dorm') }}" class="btn">+ List a Dorm</a>
+    </div>
+
+  {% elif existing_request and existing_request.status == 'pending' %}
+    <div class="note">
+      <strong>Verification under review</strong>
+      <p style="margin:0.35rem 0 0;">
+        You submitted a request for <strong>{{ existing_request.dorm_name }}</strong> ({{ existing_request.role_claimed }}). An admin will review and approve it shortly!
+      </p>
+    </div>
+
+  {% else %}
+    {% if existing_request and existing_request.status == 'rejected' %}
+      <div class="errors">Your previous verification request was declined. Please submit updated proof below.</div>
+    {% endif %}
+
+    {% if error %}<div class="errors">{{ error }}</div>{% endif %}
+
+    <form method="post">
+      <label class="field">
+        <span>Dormitory / Boarding House Name <span class="req">*</span></span>
+        <input type="text" name="dorm_name" required placeholder="e.g. Green Haven Student Dormitory">
+      </label>
+
+      <label class="field">
+        <span>Your Role <span class="req">*</span></span>
+        <select name="role_claimed" required>
+          <option value="Landlord / Owner">Landlord / Property Owner</option>
+          <option value="Authorized Caretaker">Authorized Caretaker / Manager</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Proof of Ownership or Official Page Link <span class="req">*</span></span>
+        <textarea name="proof_notes" rows="3" required placeholder="Paste your dorm's official Facebook page link, Google Drive link to Business/Mayor's Permit, or official contact number for quick verification."></textarea>
+      </label>
+
+      <div style="display:flex; gap:0.75rem; align-items:center; margin-top:1rem;">
+        <button type="submit" class="btn">Submit Verification Request</button>
+        <a href="{{ url_for('index') }}" class="muted" style="font-size:0.9rem;">Skip for now</a>
+      </div>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

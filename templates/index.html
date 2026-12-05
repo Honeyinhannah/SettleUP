@@ -1,110 +1,199 @@
 {% extends "base.html" %}
-{% block content %}
-{% set active = f.budget is not none or f.dormer_type or f.curfew or f.pets or f.room_types or f.amenities %}
+{% block title %}Dorms near UP Mindanao · SettleUP{% endblock %}
 
-<h1>Dorms near UP Mindanao</h1>
+{% set active_count = (1 if f.budget is not none else 0) + (1 if f.dormer_type else 0) + (1 if f.curfew else 0) + (1 if f.pets else 0) + (f.room_types|length) + (f.amenities|length) %}
 
-<form method="get" class="filters">
-  <div class="search-row">
-    <input type="search" name="q" value="{{ f.q }}" placeholder="Search dorm name…" aria-label="Search dorm name">
-    <button type="submit" class="btn">Search</button>
+{% block hero %}
+<section class="hero-bar">
+  <div class="hero-inner">
+    <h1>Find your home near UP Mindanao</h1>
+    <p class="hero-sub">Verified landlord listings and student-crowdsourced dorms in Mintal, Bago Oshiro &amp; Tugbok.</p>
+
+    <form method="get" id="filterForm">
+      <div class="search-toolbar">
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search by dorm name (e.g., Elenita, Mintal...)" aria-label="Search dorm name">
+        <button type="button" class="btn-filter-toggle" onclick="openDrawer()">
+          <span>Filters</span>
+          {% if active_count > 0 %}
+            <span class="filter-count-dot">{{ active_count }}</span>
+          {% endif %}
+        </button>
+        <button type="submit" class="btn">Search</button>
+      </div>
+
+      <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+      <aside class="filter-drawer" id="filterDrawer" aria-label="More filters">
+        <div class="drawer-header">
+          <h2>Filters</h2>
+          <button type="button" class="drawer-close" onclick="closeDrawer()" aria-label="Close filters">&times;</button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="drawer-section">
+            <span class="drawer-label">Budget &amp; Sorting</span>
+            <div class="row">
+              <label class="field">
+                <span>Max monthly budget (₱)</span>
+                <input type="number" name="budget" min="0" step="100" placeholder="e.g. 5000"
+                       value="{{ f.budget if f.budget is not none else '' }}">
+              </label>
+              <label class="field">
+                <span>Sort by price</span>
+                <select name="sort">
+                  <option value="price_asc">Low to high</option>
+                  <option value="price_desc" {% if f.sort == 'price_desc' %}selected{% endif %}>High to low</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <span class="drawer-label">Who Can Stay</span>
+            <div class="pill-group">
+              <label class="pill-option">
+                <input type="radio" name="dormer_type" value="" {% if not f.dormer_type %}checked{% endif %}>
+                <span>Any</span>
+              </label>
+              {% for o in options.dormer_types %}
+                <label class="pill-option">
+                  <input type="radio" name="dormer_type" value="{{ o.id }}" {% if f.dormer_type == o.id %}checked{% endif %}>
+                  <span>{{ o.name }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <span class="drawer-label">Curfew Policy</span>
+            <div class="pill-group">
+              <label class="pill-option">
+                <input type="radio" name="curfew" value="" {% if not f.curfew %}checked{% endif %}>
+                <span>Any</span>
+              </label>
+              {% for o in options.curfews %}
+                <label class="pill-option">
+                  <input type="radio" name="curfew" value="{{ o.id }}" {% if f.curfew == o.id %}checked{% endif %}>
+                  <span>{{ o.name }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <span class="drawer-label">Pets</span>
+            <div class="pill-group">
+              <label class="pill-option"><input type="radio" name="pets" value="" {% if not f.pets %}checked{% endif %}><span>Any</span></label>
+              <label class="pill-option"><input type="radio" name="pets" value="Yes" {% if f.pets == 'Yes' %}checked{% endif %}><span>Pet Friendly</span></label>
+              <label class="pill-option"><input type="radio" name="pets" value="No" {% if f.pets == 'No' %}checked{% endif %}><span>No Pets</span></label>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <span class="drawer-label">Room Types</span>
+            <div class="pill-group">
+              {% for o in options.room_types %}
+                <label class="pill-option">
+                  <input type="checkbox" name="room_type" value="{{ o.id }}" {% if o.id in f.room_types %}checked{% endif %}>
+                  <span>{{ o.name }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <span class="drawer-label">Amenities &amp; Features</span>
+            <div class="pill-group">
+              {% for o in options.amenities %}
+                <label class="pill-option">
+                  <input type="checkbox" name="amenity" value="{{ o.id }}" {% if o.id in f.amenities %}checked{% endif %}>
+                  <span>{{ o.name }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-footer">
+          <a href="{{ url_for('index') }}" class="btn btn-outline">Clear</a>
+          <button type="submit" class="btn">Apply filters</button>
+        </div>
+      </aside>
+    </form>
   </div>
+</section>
+{% endblock %}
 
-  <details {% if active %}open{% endif %}>
-    <summary>Filters{% if active %} (on){% endif %}</summary>
-
-    <div class="row">
-      <label class="field">
-        <span>Max budget (₱)</span>
-        <input type="number" name="budget" min="0" step="100" placeholder="e.g. 5000"
-               value="{{ f.budget if f.budget is not none else '' }}">
-      </label>
-      <label class="field">
-        <span>Sort by price</span>
-        <select name="sort">
-          <option value="price_asc">Low to high</option>
-          <option value="price_desc" {% if f.sort == 'price_desc' %}selected{% endif %}>High to low</option>
-        </select>
-      </label>
-    </div>
-
-    <div class="row">
-      <label class="field">
-        <span>Who can stay</span>
-        <select name="dormer_type">
-          <option value="">Any</option>
-          {% for o in options.dormer_types %}
-            <option value="{{ o.id }}" {% if f.dormer_type == o.id %}selected{% endif %}>{{ o.name }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label class="field">
-        <span>Curfew</span>
-        <select name="curfew">
-          <option value="">Any</option>
-          {% for o in options.curfews %}
-            <option value="{{ o.id }}" {% if f.curfew == o.id %}selected{% endif %}>{{ o.name }}</option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
-
-    <fieldset class="checks">
-      <legend>Pets allowed?</legend>
-      <div class="inline-choice">
-        <label><input type="radio" name="pets" value="" {% if not f.pets %}checked{% endif %}> Any</label>
-        <label><input type="radio" name="pets" value="Yes" {% if f.pets == 'Yes' %}checked{% endif %}> Yes</label>
-        <label><input type="radio" name="pets" value="No" {% if f.pets == 'No' %}checked{% endif %}> No</label>
-      </div>
-    </fieldset>
-
-    <fieldset class="checks">
-      <legend>Room types <small class="muted">(any of these)</small></legend>
-      <div class="check-grid">
-        {% for o in options.room_types %}
-          <label><input type="checkbox" name="room_type" value="{{ o.id }}" {% if o.id in f.room_types %}checked{% endif %}> {{ o.name }}</label>
-        {% endfor %}
-      </div>
-    </fieldset>
-
-    <fieldset class="checks">
-      <legend>Amenities <small class="muted">(must have all)</small></legend>
-      <div class="check-grid">
-        {% for o in options.amenities %}
-          <label><input type="checkbox" name="amenity" value="{{ o.id }}" {% if o.id in f.amenities %}checked{% endif %}> {{ o.name }}</label>
-        {% endfor %}
-      </div>
-    </fieldset>
-
-    <div class="filter-actions">
-      <button type="submit" class="btn">Apply filters</button>
-      <a href="{{ url_for('index') }}">Clear all</a>
-    </div>
-  </details>
-</form>
-
-<p class="muted">{{ dorms|length }} dorm{{ '' if dorms|length == 1 else 's' }} found</p>
+{% block content %}
+<div class="results-bar">
+  <span class="results-count">{{ dorms|length }} dorm{{ '' if dorms|length == 1 else 's' }} available</span>
+  {% if active_count > 0 or f.q %}
+    <a href="{{ url_for('index') }}" style="font-size:0.88rem; font-weight:600;">Reset all filters</a>
+  {% endif %}
+</div>
 
 <div class="card-grid">
   {% for d in dorms %}
     <a class="card" href="{{ url_for('dorm_detail', dorm_id=d.dorm_id) }}">
-      <h2>{{ d.dorm_name }}</h2>
-      <p class="muted">{% if d.sitio %}{{ d.sitio }}, {% endif %}{{ d.barangay }}</p>
-      <p class="price">{{ d|price }} <span class="per">{{ d.rate_charge_type_name }}</span></p>
-      <div class="badges">
-        {% if d.dormer_type %}<span class="badge">{{ d.dormer_type }}</span>{% endif %}
-        {% if d.curfew_type %}
-          <span class="badge">{% if not d.curfew_type.lower().startswith('no') %}Curfew {% endif %}{{ d.curfew_type }}</span>
+      <div class="card-media">
+        {% if d.cover_image %}
+          <img src="{{ d.cover_image }}" alt="{{ d.dorm_name }}">
+        {% else %}
+          <div class="card-media-placeholder">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/>
+            </svg>
+            <span>{{ d.barangay }}</span>
+          </div>
         {% endif %}
-        {% if d.pets_allowed == 'Yes' %}
-          <span class="badge badge-yes">Pets allowed</span>
-        {% elif d.pets_allowed == 'No' %}
-          <span class="badge">No pets</span>
+
+        {% if d.is_verified %}
+          <span class="provenance-pill provenance-landlord">✓ Landlord Posting</span>
+        {% else %}
+          <span class="provenance-pill provenance-student">Student Posting</span>
         {% endif %}
+      </div>
+
+      <div class="card-body">
+        <h2 class="card-title">{{ d.dorm_name }}</h2>
+        <p class="card-loc">{% if d.sitio %}{{ d.sitio }}, {% endif %}{{ d.barangay }}, {{ d.city }}</p>
+
+        <div class="badges">
+          {% if d.dormer_type %}<span class="badge">{{ d.dormer_type }}</span>{% endif %}
+          {% if d.curfew_type %}
+            <span class="badge">{% if not d.curfew_type.lower().startswith('no') %}Curfew {% endif %}{{ d.curfew_type }}</span>
+          {% endif %}
+          {% if d.pets_allowed == 'Yes' %}
+            <span class="badge badge-yes">Pets allowed</span>
+          {% elif d.pets_allowed == 'No' %}
+            <span class="badge">No pets</span>
+          {% endif %}
+        </div>
+
+        <div class="card-price-row">
+          <div>
+            <span class="price">{{ d|price }}</span>
+            <span class="per"> {{ d.rate_charge_type_name }}</span>
+          </div>
+          <span style="font-size:0.82rem; font-weight:600; color:var(--green);">View details →</span>
+        </div>
       </div>
     </a>
   {% else %}
-    <p>No dorms match. Try removing a filter or <a href="{{ url_for('index') }}">clear all</a>.</p>
+    <div class="panel" style="grid-column: 1 / -1; text-align:center; padding:2.5rem 1rem;">
+      <p style="font-weight:600; margin-bottom:0.5rem;">No dorms match your current filters.</p>
+      <a href="{{ url_for('index') }}" class="btn">Clear all filters</a>
+    </div>
   {% endfor %}
 </div>
+
+<script>
+  function openDrawer() {
+    document.getElementById('filterDrawer').classList.add('open');
+    document.getElementById('drawerBackdrop').classList.add('open');
+  }
+  function closeDrawer() {
+    document.getElementById('filterDrawer').classList.remove('open');
+    document.getElementById('drawerBackdrop').classList.remove('open');
+  }
+</script>
 {% endblock %}

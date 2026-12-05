@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Landlord Verifications · SettleUP Admin{% endblock %}
+
+{% block content %}
+<div class="detail-top">
+  <a href="{{ url_for('index') }}" class="back">← Back to dorms</a>
+</div>
+
+<h1>Landlord Verification Requests</h1>
+<p class="muted" style="margin-bottom:1.25rem;">Approve verified property owners so their listings show the <strong>✓ Landlord Posting</strong> badge.</p>
+
+{% if requests_list %}
+  <div style="display:flex; flex-direction:column; gap:0.9rem;">
+    {% for req in requests_list %}
+      <div class="panel" style="margin-bottom:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div style="flex:1; min-width:240px;">
+          <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+            <strong style="font-size:1.05rem;">{{ req.dorm_name }}</strong>
+            <span class="badge">{{ req.role_claimed }}</span>
+            {% if req.status == 'approved' %}
+              <span class="badge badge-yes">Approved</span>
+            {% elif req.status == 'rejected' %}
+              <span class="badge" style="background:var(--maroon-soft); color:var(--maroon);">Rejected</span>
+            {% else %}
+              <span class="badge" style="background:#FEF3C7; color:#92400E;">Pending</span>
+            {% endif %}
+          </div>
+          <p class="muted" style="font-size:0.88rem; margin:0 0 0.4rem;">
+            Applicant: <strong>{{ req.username }}</strong> ({{ req.email }})
+          </p>
+          <p style="font-size:0.92rem; margin:0; background:#F9FAFB; padding:0.5rem 0.75rem; border-radius:6px; border:1px solid var(--border);">
+            {{ req.proof_notes }}
+          </p>
+        </div>
+
+        {% if req.status == 'pending' %}
+          <div style="display:flex; gap:0.5rem;">
+            <form method="post" action="{{ url_for('decide_verification', request_id=req.request_id, action='approve') }}">
+              <button type="submit" class="btn">✓ Approve</button>
+            </form>
+            <form method="post" action="{{ url_for('decide_verification', request_id=req.request_id, action='reject') }}">
+              <button type="submit" class="btn btn-outline">Reject</button>
+            </form>
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="panel" style="text-align:center; padding:2.5rem 1rem;">
+    <p class="muted">No landlord verification requests yet.</p>
+  </div>
+{% endif %}
+{% endblock %}

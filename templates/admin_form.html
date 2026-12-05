@@ -47,7 +47,14 @@
 {% endmacro %}
 
 <h1>{{ "Edit dorm" if editing else "Add a dorm" }}</h1>
-<p class="muted">Fields marked <b class="req">*</b> are required.</p>
+<p class="muted">
+  Fields marked <b class="req">*</b> are required.
+  {% if current_user and current_user.is_verified %}
+    This listing will be published as a <strong>✓ Landlord Posting</strong>.
+  {% else %}
+    This listing will be published as a <strong>Student Posting</strong>.
+  {% endif %}
+</p>
 
 {% if errors %}
   <div class="errors">
@@ -75,6 +82,12 @@
   <section class="form-section">
     <h2>2. Dorm</h2>
     {{ text_field("dorm_name", "Dorm name", required=true) }}
+    {{ text_field("cover_image", "Cover photo URL", hint="Paste a direct image link (https://...), or leave blank.", placeholder="https://...") }}
+    {% if form.get('cover_image') %}
+      <div style="margin-top:8px;">
+        <img src="{{ form.get('cover_image') }}" alt="Cover preview" style="max-height:140px; border-radius:8px; border:1px solid #ddd;">
+      </div>
+    {% endif %}
     {{ text_field("contact_number", "Contact number", hint="11 digits starting with 09, or leave blank.", placeholder="09XXXXXXXXX") }}
     {{ text_field("fb_page", "Facebook page link", hint="Must start with http, or leave blank.", placeholder="https://facebook.com/...") }}
   </section>
