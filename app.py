@@ -1063,3 +1063,7 @@ def not_found(error):
 if __name__ == "__main__":
     debug = os.getenv("FLASK_DEBUG", "1") == "1"
     app.run(debug=debug, port=int(os.getenv("PORT", 5001)))
+import traceback
+@app.errorhandler(500)
+def internal_error_debug(e):
+    return f"<pre>{traceback.format_exc()}</pre>", 500
