@@ -28,7 +28,7 @@ def inject_auth():
 
 @app.before_request
 def protect_admin_routes():
-    if request.path.startswith("/admin/") and not session.get("is_admin"):
+    if request.path.startswith("/admin/") and request.path != "/admin/login" and not session.get("is_admin"):
         return redirect(url_for("admin_login", next=request.path))
 
 
