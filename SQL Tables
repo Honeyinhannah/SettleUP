@@ -1,0 +1,219 @@
+DROP DATABASE IF EXISTS SettleUP;
+CREATE DATABASE SettleUP;
+USE SettleUP;
+
+-- Lookup tables 
+CREATE TABLE role (
+    role_id INT AUTO_INCREMENT PRIMARY KEY,
+    role_name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE room_types (
+    roomtype_id INT AUTO_INCREMENT PRIMARY KEY,
+    roomtype_name VARCHAR(75) NOT NULL UNIQUE
+);
+
+CREATE TABLE bed_types (
+    bed_type_id INT AUTO_INCREMENT PRIMARY KEY,
+    bed_type_name VARCHAR(200) NOT NULL UNIQUE
+);
+
+CREATE TABLE amenities (
+    amenity_id INT AUTO_INCREMENT PRIMARY KEY,
+    amenity_name VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE safety_features (
+    safety_feature_id INT AUTO_INCREMENT PRIMARY KEY,
+    safety_feature_name VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE monthly_rate_inclusions (
+    rate_inclusion_id INT AUTO_INCREMENT PRIMARY KEY,
+    rate_inclusion_type VARCHAR(300) NOT NULL UNIQUE
+);
+
+CREATE TABLE rate_charge_type (
+    rate_charge_type_id INT AUTO_INCREMENT PRIMARY KEY,
+    rate_charge_type_name VARCHAR(150) NOT NULL UNIQUE
+);
+
+CREATE TABLE min_stay_policy (
+    min_stay_id INT AUTO_INCREMENT PRIMARY KEY,
+    min_stay_type VARCHAR(150) NOT NULL UNIQUE
+);
+
+CREATE TABLE curfew_policy (
+    curfew_id INT AUTO_INCREMENT PRIMARY KEY,
+    curfew_type VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE visitor_policy (
+    visitor_policy_id INT AUTO_INCREMENT PRIMARY KEY,
+    visitor_policy_type VARCHAR(300) NOT NULL UNIQUE
+);
+
+CREATE TABLE room_cooking_policy (
+    room_cooking_policy_id INT AUTO_INCREMENT PRIMARY KEY,
+    room_cook_policy VARCHAR(250) NOT NULL UNIQUE
+);
+
+CREATE TABLE dormer_type (
+    dormer_type_id INT AUTO_INCREMENT PRIMARY KEY,
+    dormer_type VARCHAR(200) NOT NULL UNIQUE
+);
+
+-- 2. Parent tables for Dorm
+CREATE TABLE dormlocation (
+    dormlocation_id INT AUTO_INCREMENT PRIMARY KEY,
+    street VARCHAR(300),
+    purok VARCHAR(300),
+    sitio VARCHAR(300),
+    barangay VARCHAR(300) NOT NULL,
+    city VARCHAR(300) NOT NULL,
+    landmark VARCHAR(500)
+);
+
+CREATE TABLE Landlord_caretaker_info (
+    landlord_caretaker_id INT AUTO_INCREMENT PRIMARY KEY,
+    landlord_caretaker_firstname VARCHAR(75) NOT NULL,
+    landlord_caretaker_lastname VARCHAR(75) NOT NULL,
+    landlord_caretaker_socmed VARCHAR(500),
+    role_id INT NOT NULL,
+    CONSTRAINT fk_role
+        FOREIGN KEY (role_id)
+        REFERENCES role(role_id)
+);
+
+-- Dorm Main Table
+CREATE TABLE Dorm (
+    dorm_id INT AUTO_INCREMENT PRIMARY KEY,
+    dorm_name VARCHAR(300) NOT NULL,
+    dorm_min_rate DECIMAL(10,2) NOT NULL,
+    dorm_max_rate DECIMAL(10,2) NOT NULL,
+    rate_notes TEXT,
+    rate_charge_type_id INT NOT NULL,
+    advance_months INT NOT NULL DEFAULT 0,
+    security_deposit DECIMAL(10,2) NOT NULL DEFAULT 0,
+    dormlocation_id INT NOT NULL,
+    landlord_caretaker_id INT NOT NULL,
+    CHECK (dorm_max_rate >= dorm_min_rate),
+    FOREIGN KEY (rate_charge_type_id) REFERENCES rate_charge_type(rate_charge_type_id),
+    FOREIGN KEY (dormlocation_id) REFERENCES dormlocation(dormlocation_id),
+    FOREIGN KEY (landlord_caretaker_id) REFERENCES Landlord_caretaker_info(landlord_caretaker_id)
+);
+
+-- House policies
+CREATE TABLE dorm_policies (
+    dorm_id INT PRIMARY KEY,
+    dormer_type_id INT NOT NULL,
+    curfew_id INT NOT NULL,
+    visitor_policy_id INT NOT NULL,
+    room_cooking_policy_id INT NOT NULL,
+    min_stay_id INT NOT NULL,
+    pets_allowed ENUM('Yes','No') NOT NULL,
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (dormer_type_id) REFERENCES dormer_type(dormer_type_id),
+    FOREIGN KEY (curfew_id) REFERENCES curfew_policy(curfew_id),
+    FOREIGN KEY (visitor_policy_id) REFERENCES visitor_policy(visitor_policy_id),
+    FOREIGN KEY (room_cooking_policy_id) REFERENCES room_cooking_policy(room_cooking_policy_id),
+    FOREIGN KEY (min_stay_id) REFERENCES min_stay_policy(min_stay_id)
+);
+
+-- Junction tables 
+CREATE TABLE dorm_amenities (
+    dorm_id INT NOT NULL,
+    amenity_id INT NOT NULL,
+    PRIMARY KEY (dorm_id, amenity_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (amenity_id) REFERENCES amenities(amenity_id)
+);
+
+CREATE TABLE dorm_safety_features (
+    dorm_id INT NOT NULL,
+    safety_feature_id INT NOT NULL,
+    PRIMARY KEY (dorm_id, safety_feature_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (safety_feature_id) REFERENCES safety_features(safety_feature_id)
+);
+
+CREATE TABLE dorm_room_types (
+    dorm_id INT NOT NULL,
+    roomtype_id INT NOT NULL,
+    PRIMARY KEY (dorm_id, roomtype_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (roomtype_id) REFERENCES room_types(roomtype_id)
+);
+
+CREATE TABLE dorm_bed_types (
+    dorm_id INT NOT NULL,
+    bed_type_id INT NOT NULL,
+    PRIMARY KEY (dorm_id, bed_type_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (bed_type_id) REFERENCES bed_types(bed_type_id)
+);
+
+CREATE TABLE dorm_rate_inclusions (
+    dorm_id INT NOT NULL,
+    rate_inclusion_id INT NOT NULL,
+    PRIMARY KEY (dorm_id, rate_inclusion_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id),
+    FOREIGN KEY (rate_inclusion_id) REFERENCES monthly_rate_inclusions(rate_inclusion_id)
+);
+-- App tables 
+CREATE TABLE users (
+    user_id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    user_role ENUM('admin','user') NOT NULL DEFAULT 'user',
+    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE reviews (
+    review_id INT AUTO_INCREMENT PRIMARY KEY,
+    dorm_id INT NOT NULL,
+    user_id INT NOT NULL,
+    rating TINYINT NOT NULL,
+    comment TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CHECK (rating BETWEEN 1 AND 5),
+    UNIQUE (dorm_id, user_id),
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE saved_dorms (
+    user_id INT NOT NULL,
+    dorm_id INT NOT NULL,
+    saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, dorm_id),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE
+);
+
+CREATE TABLE dorm_images (
+    dorm_image_id INT AUTO_INCREMENT PRIMARY KEY,
+    dorm_id INT NOT NULL,
+    image_path VARCHAR(255) NOT NULL,
+    is_cover BOOLEAN NOT NULL DEFAULT FALSE,
+    uploaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE
+);
+
+-- Admin Approval
+CREATE TABLE verification_requests (
+    request_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    proof_document VARCHAR(255) NOT NULL,
+    notes TEXT,
+    status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    reviewed_by INT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (reviewed_by) REFERENCES users(user_id) ON DELETE SET NULL
+);

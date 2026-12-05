@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit dorm" if editing else "Add a dorm" }} · SettleUP{% endblock %}
+
+{% block content %}
+{% macro text_field(name, label, required=false, hint="", default="", placeholder="") %}
+  <label class="field">
+    <span>{{ label }}{% if required %} <b class="req">*</b>{% endif %}</span>
+    <input type="text" name="{{ name }}" value="{{ form.get(name, default) }}"
+           placeholder="{{ placeholder }}" {% if required %}required{% endif %}>
+    {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
+  </label>
+{% endmacro %}
+
+{% macro number_field(name, label, required=false, step="1", hint="") %}
+  <label class="field">
+    <span>{{ label }}{% if required %} <b class="req">*</b>{% endif %}</span>
+    <input type="number" name="{{ name }}" min="0" step="{{ step }}"
+           value="{{ form.get(name, '') }}" {% if required %}required{% endif %}>
+    {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
+  </label>
+{% endmacro %}
+
+{% macro select_field(name, label, options) %}
+  <label class="field">
+    <span>{{ label }} <b class="req">*</b></span>
+    <select name="{{ name }}" required>
+      <option value="">Choose…</option>
+      {% for o in options %}
+        <option value="{{ o.id }}" {% if form.get(name) == o.id|string %}selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+{% endmacro %}
+
+{% macro check_group(name, label, options, required=false, hint="") %}
+  {% set chosen = form.getlist(name) %}
+  <fieldset class="checks">
+    <legend>{{ label }}{% if required %} <b class="req">*</b>{% endif %}</legend>
+    {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
+    {% for o in options %}
+      <label>
+        <input type="checkbox" name="{{ name }}" value="{{ o.id }}" {% if o.id|string in chosen %}checked{% endif %}>
+        {{ o.name }}
+      </label>
+    {% endfor %}
+  </fieldset>
+{% endmacro %}
+
+<h1>{{ "Edit dorm" if editing else "Add a dorm" }}</h1>
+<p class="muted">Fields marked <b class="req">*</b> are required.</p>
+
+{% if errors %}
+  <div class="errors">
+    <strong>Please fix these:</strong>
+    <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+
+<form method="post">
+
+  <section class="form-section">
+    <h2>1. Landlord / caretaker</h2>
+    <div class="row">
+      {{ text_field("lc_first", "First name", required=true) }}
+      {{ text_field("lc_last", "Last name", required=true) }}
+    </div>
+    {{ select_field("role_id", "Role", lookups.roles) }}
+    {{ text_field("lc_socmed", "Social media link", hint="Must start with http, or leave blank.", placeholder="https://facebook.com/...") }}
+    <label class="consent">
+      <input type="checkbox" name="consent" value="1" {% if form.get('consent') %}checked{% endif %}>
+      They agreed to show their name and social link publicly
+    </label>
+  </section>
+
+  <section class="form-section">
+    <h2>2. Dorm</h2>
+    {{ text_field("dorm_name", "Dorm name", required=true) }}
+    {{ text_field("contact_number", "Contact number", hint="11 digits starting with 09, or leave blank.", placeholder="09XXXXXXXXX") }}
+    {{ text_field("fb_page", "Facebook page link", hint="Must start with http, or leave blank.", placeholder="https://facebook.com/...") }}
+  </section>
+
+  <section class="form-section">
+    <h2>3. Location</h2>
+    <div class="row">
+      {{ text_field("street", "Street") }}
+      {{ text_field("purok", "Purok") }}
+    </div>
+    <div class="row">
+      {{ text_field("sitio", "Sitio") }}
+      {{ text_field("barangay", "Barangay", required=true) }}
+    </div>
+    {{ text_field("city", "City", required=true, default="Davao City") }}
+    {{ text_field("landmark", "Landmark", placeholder="e.g. beside the sari-sari store") }}
+  </section>
+
+  <section class="form-section">
+    <h2>4. House policies</h2>
+    {{ select_field("dormer_type_id", "Who can stay", lookups.dormer_types) }}
+    {{ select_field("curfew_id", "Curfew", lookups.curfews) }}
+    {{ select_field("visitor_policy_id", "Visitors", lookups.visitor_policies) }}
+    {{ select_field("room_cooking_policy_id", "Cooking in room", lookups.cooking_policies) }}
+    {{ select_field("min_stay_id", "Minimum stay", lookups.min_stays) }}
+    <fieldset class="checks">
+      <legend>Pets allowed? <b class="req">*</b></legend>
+      <div class="inline-choice">
+        {% for v in ["Yes", "No"] %}
+          <label><input type="radio" name="pets_allowed" value="{{ v }}" required
+                 {% if form.get('pets_allowed') == v %}checked{% endif %}> {{ v }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  </section>
+
+  <section class="form-section">
+    <h2>5. Rates</h2>
+    {{ select_field("rate_charge_type_id", "How the rate is charged", lookups.charge_types) }}
+    <div class="row">
+      {{ number_field("min_rate", "Minimum monthly rate (₱)", required=true, step="0.01") }}
+      {{ number_field("max_rate", "Maximum monthly rate (₱)", required=true, step="0.01") }}
+    </div>
+    <label class="field">
+      <span>Rate notes</span>
+      <textarea name="rate_notes" placeholder="e.g. ₱4,000 for a 4-person room, ₱7,000 for solo">{{ form.get('rate_notes', '') }}</textarea>
+    </label>
+    <div class="row">
+      {{ number_field("advance_months", "Advance (months)", hint="0 if none") }}
+      {{ number_field("security_deposit", "Security deposit (₱)", step="0.01", hint="0 if none") }}
+    </div>
+  </section>
+
+  <section class="form-section">
+    <h2>6. Rooms, inclusions &amp; features</h2>
+    {{ check_group("room_types", "Room types", lookups.room_types, required=true) }}
+    {{ check_group("bed_types", "Bed types", lookups.bed_types) }}
+    {{ check_group("inclusions", "Included in the monthly rate", lookups.inclusions, required=true) }}
+    {{ check_group("amenities", "Amenities", lookups.amenities) }}
+    {{ check_group("safety_features", "Safety features", lookups.safety_features) }}
+  </section>
+
+  <div class="filter-actions">
+    <button type="submit" class="btn">{{ "Save changes" if editing else "Save dorm" }}</button>
+    {% if editing and dorm_id %}
+      <a href="{{ url_for('dorm_detail', dorm_id=dorm_id) }}">Cancel</a>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ dorm.dorm_name }} · SettleUP{% endblock %}
+
+{% block content %}
+{% macro tag_list(items, empty="None listed") %}
+  {% if items %}
+    <ul class="tags">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% else %}
+    <p class="muted">{{ empty }}</p>
+  {% endif %}
+{% endmacro %}
+
+<div class="detail-top">
+  <a href="{{ url_for('index') }}" class="back">← All dorms</a>
+  <div>
+    <a href="{{ url_for('edit_dorm', dorm_id=dorm.dorm_id) }}">Edit dorm</a> ·
+    <a href="{{ url_for('delete_dorm', dorm_id=dorm.dorm_id) }}">Delete</a>
+  </div>
+</div>
+
+<h1>{{ dorm.dorm_name }}</h1>
+<p class="price-big">{{ dorm|price }} <span class="per">{{ dorm.rate_charge_type_name }}</span></p>
+
+<section class="panel">
+  <h2>Location</h2>
+  <p>{{ address }}</p>
+  {% if dorm.landmark %}<p class="muted">Landmark: {{ dorm.landmark }}</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Rates</h2>
+  <dl class="facts">
+    <dt>How it's charged</dt><dd>{{ dorm.rate_charge_type_name }}</dd>
+    <dt>Monthly rate</dt><dd>{{ dorm|price }}</dd>
+    <dt>Advance</dt>
+    <dd>{% if dorm.advance_months %}{{ dorm.advance_months }} month{{ 's' if dorm.advance_months != 1 }}{% else %}None{% endif %}</dd>
+    <dt>Security deposit</dt>
+    <dd>{% if dorm.security_deposit %}{{ dorm.security_deposit|peso }}{% else %}None{% endif %}</dd>
+    <dt>Minimum stay</dt><dd>{{ dorm.min_stay_type or "Not specified" }}</dd>
+  </dl>
+  {% if dorm.rate_notes %}<p class="note">{{ dorm.rate_notes }}</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Included in the rent</h2>
+  {% if inclusions %}{{ tag_list(inclusions) }}{% endif %}
+  {% if utilities_separate %}
+    <p class="note">Utilities are billed separately.</p>
+  {% elif not inclusions %}
+    <p class="muted">Not specified</p>
+  {% endif %}
+</section>
+
+<section class="panel"><h2>Room types</h2>{{ tag_list(room_types) }}</section>
+<section class="panel"><h2>Bed types</h2>{{ tag_list(bed_types) }}</section>
+<section class="panel"><h2>Amenities</h2>{{ tag_list(amenities) }}</section>
+<section class="panel"><h2>Safety features</h2>{{ tag_list(safety_features) }}</section>
+
+<section class="panel">
+  <h2>House policies</h2>
+  <dl class="facts">
+    <dt>Who can stay</dt><dd>{{ dorm.dormer_type or "Not specified" }}</dd>
+    <dt>Curfew</dt><dd>{{ dorm.curfew_type or "Not specified" }}</dd>
+    <dt>Visitors</dt><dd>{{ dorm.visitor_policy_type or "Not specified" }}</dd>
+    <dt>Cooking in room</dt><dd>{{ dorm.room_cook_policy or "Not specified" }}</dd>
+    <dt>Pets</dt><dd>{{ dorm.pets_allowed or "Not specified" }}</dd>
+  </dl>
+</section>
+
+<section class="panel">
+  <h2>Contact</h2>
+  {% if dorm.contact_number %}
+    <p>Phone: <a href="tel:{{ dorm.contact_number }}">{{ dorm.contact_number }}</a></p>
+  {% endif %}
+  {% if fb_link %}
+    <p><a href="{{ fb_link }}" target="_blank" rel="noopener">Facebook page ↗</a></p>
+  {% endif %}
+  {% if landlord %}
+    <p>{{ dorm.role_name }}: {{ landlord.name }}
+      {% if landlord.link %} · <a href="{{ landlord.link }}" target="_blank" rel="noopener">Profile ↗</a>{% endif %}
+    </p>
+  {% else %}
+    <p class="muted">The {{ dorm.role_name|lower }} prefers not to share personal details.</p>
+  {% endif %}
+</section>
+{% endblock %}

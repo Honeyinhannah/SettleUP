@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#7B1113">
+  <title>{% block title %}SettleUP{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a href="{{ url_for('index') }}" class="logo">SettleUP</a>
+    <nav class="nav-actions">
+      {% if is_admin %}
+        <a href="{{ url_for('add_dorm') }}" class="nav-link">+ Add dorm</a>
+        <a href="{{ url_for('logout') }}" class="nav-link nav-muted">Log out</a>
+      {% else %}
+        <a href="{{ url_for('login') }}" class="nav-link nav-muted">Admin</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

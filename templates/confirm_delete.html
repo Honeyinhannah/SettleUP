@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ dorm.dorm_name }} · SettleUP{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('dorm_detail', dorm_id=dorm.dorm_id) }}" class="back">← Back to dorm</a>
+
+<section class="panel">
+  <h1>Delete "{{ dorm.dorm_name }}"?</h1>
+  <p>This will permanently remove this dorm, its policies, and its listed features. This cannot be undone.</p>
+
+  {% if error %}
+    <div class="errors">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" class="filter-actions" style="margin-top: 1rem;">
+    <button type="submit" class="btn btn-danger">Yes, delete dorm</button>
+    <a href="{{ url_for('dorm_detail', dorm_id=dorm.dorm_id) }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

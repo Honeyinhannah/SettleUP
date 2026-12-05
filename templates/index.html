@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block content %}
+{% set active = f.budget is not none or f.dormer_type or f.curfew or f.pets or f.room_types or f.amenities %}
+
+<h1>Dorms near UP Mindanao</h1>
+
+<form method="get" class="filters">
+  <div class="search-row">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Search dorm name…" aria-label="Search dorm name">
+    <button type="submit" class="btn">Search</button>
+  </div>
+
+  <details {% if active %}open{% endif %}>
+    <summary>Filters{% if active %} (on){% endif %}</summary>
+
+    <div class="row">
+      <label class="field">
+        <span>Max budget (₱)</span>
+        <input type="number" name="budget" min="0" step="100" placeholder="e.g. 5000"
+               value="{{ f.budget if f.budget is not none else '' }}">
+      </label>
+      <label class="field">
+        <span>Sort by price</span>
+        <select name="sort">
+          <option value="price_asc">Low to high</option>
+          <option value="price_desc" {% if f.sort == 'price_desc' %}selected{% endif %}>High to low</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        <span>Who can stay</span>
+        <select name="dormer_type">
+          <option value="">Any</option>
+          {% for o in options.dormer_types %}
+            <option value="{{ o.id }}" {% if f.dormer_type == o.id %}selected{% endif %}>{{ o.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Curfew</span>
+        <select name="curfew">
+          <option value="">Any</option>
+          {% for o in options.curfews %}
+            <option value="{{ o.id }}" {% if f.curfew == o.id %}selected{% endif %}>{{ o.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+
+    <fieldset class="checks">
+      <legend>Pets allowed?</legend>
+      <div class="inline-choice">
+        <label><input type="radio" name="pets" value="" {% if not f.pets %}checked{% endif %}> Any</label>
+        <label><input type="radio" name="pets" value="Yes" {% if f.pets == 'Yes' %}checked{% endif %}> Yes</label>
+        <label><input type="radio" name="pets" value="No" {% if f.pets == 'No' %}checked{% endif %}> No</label>
+      </div>
+    </fieldset>
+
+    <fieldset class="checks">
+      <legend>Room types <small class="muted">(any of these)</small></legend>
+      <div class="check-grid">
+        {% for o in options.room_types %}
+          <label><input type="checkbox" name="room_type" value="{{ o.id }}" {% if o.id in f.room_types %}checked{% endif %}> {{ o.name }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="checks">
+      <legend>Amenities <small class="muted">(must have all)</small></legend>
+      <div class="check-grid">
+        {% for o in options.amenities %}
+          <label><input type="checkbox" name="amenity" value="{{ o.id }}" {% if o.id in f.amenities %}checked{% endif %}> {{ o.name }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn">Apply filters</button>
+      <a href="{{ url_for('index') }}">Clear all</a>
+    </div>
+  </details>
+</form>
+
+<p class="muted">{{ dorms|length }} dorm{{ '' if dorms|length == 1 else 's' }} found</p>
+
+<div class="card-grid">
+  {% for d in dorms %}
+    <a class="card" href="{{ url_for('dorm_detail', dorm_id=d.dorm_id) }}">
+      <h2>{{ d.dorm_name }}</h2>
+      <p class="muted">{% if d.sitio %}{{ d.sitio }}, {% endif %}{{ d.barangay }}</p>
+      <p class="price">{{ d|price }} <span class="per">{{ d.rate_charge_type_name }}</span></p>
+      <div class="badges">
+        {% if d.dormer_type %}<span class="badge">{{ d.dormer_type }}</span>{% endif %}
+        {% if d.curfew_type %}
+          <span class="badge">{% if not d.curfew_type.lower().startswith('no') %}Curfew {% endif %}{{ d.curfew_type }}</span>
+        {% endif %}
+        {% if d.pets_allowed == 'Yes' %}
+          <span class="badge badge-yes">Pets allowed</span>
+        {% elif d.pets_allowed == 'No' %}
+          <span class="badge">No pets</span>
+        {% endif %}
+      </div>
+    </a>
+  {% else %}
+    <p>No dorms match. Try removing a filter or <a href="{{ url_for('index') }}">clear all</a>.</p>
+  {% endfor %}
+</div>
+{% endblock %}

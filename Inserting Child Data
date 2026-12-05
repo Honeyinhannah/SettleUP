@@ -1,0 +1,74 @@
+USE SettleUP;
+
+INSERT INTO role (role_name) VALUES
+('Landlord'), ('Owner'), ('Caretaker'), ('Manager');
+
+INSERT INTO dormer_type (dormer_type) VALUES
+('Female only'), ('Male only'), ('Co-ed');
+
+INSERT INTO curfew_policy (curfew_type) VALUES
+('No curfew'), ('9:00 PM'), ('10:00 PM'), ('11:00 PM'), ('12:00 MN'), ('Others');
+
+INSERT INTO visitor_policy (visitor_policy_type) VALUES
+('Anytime'),
+('Daytime / specific hours only'),
+('Not in the rooms'),
+('Immediate family / parents only'),
+('No visitors allowed');
+
+INSERT INTO room_cooking_policy (room_cook_policy) VALUES
+('Inside the rooms'),
+('Shared / common kitchen only'),
+('Light cooking / reheating only (e.g., rice cooker, electric kettle)'),
+('No cooking allowed');
+
+INSERT INTO min_stay_policy (min_stay_type) VALUES
+('No minimum stay (month-to-month)'),
+('1 semester (5-6 months)'),
+('1 academic year (10-12 months)'),
+('Other');
+
+INSERT INTO rate_charge_type (rate_charge_type_name) VALUES
+('Per person (bedspace / per head)'),
+('Per room (split among occupants)'),
+('Both, depending on the room'),
+('Other');
+
+INSERT INTO room_types (roomtype_name) VALUES
+('Single'),
+('Double room (2 persons)'),
+('Triple room (3 persons)'),
+('Quad room (4 persons)'),
+('Bedspace / Dormitory style'),
+('Studio / Apartment unit');
+
+INSERT INTO bed_types (bed_type_name) VALUES
+('Single bed'),
+('Double deck (bunk bed)'),
+('Double bed'),
+('Unfurnished (tenant brings own bed)');
+
+INSERT INTO monthly_rate_inclusions (rate_inclusion_type) VALUES
+('Wifi/Internet'),
+('Electricity'),
+('Water'),
+('None (utilities metered or billed separately)');
+
+INSERT INTO amenities (amenity_name) VALUES
+('WiFi'),
+('Aircon (or aircon-ready)'),
+('Private bathroom'),
+('Shared bathroom'),
+('Kitchen access'),
+('Laundry / drying area'),
+('Common study area'),
+('Parking space (motorcycle / car)'),
+('Study desk & chair in room'),
+('Closet / cabinet'),
+('Drinking water dispenser / refill station');
+
+INSERT INTO safety_features (safety_feature_name) VALUES
+('CCTV'),
+('Gated / fenced compound'),
+('Fire extinguisher'),
+('On-site caretaker / guard');

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Admin login · SettleUP{% endblock %}
+
+{% block content %}
+<section class="panel" style="max-width: 420px; margin: 1.5rem auto;">
+  <h1>Admin login</h1>
+  <p class="muted">Enter the admin password to add, edit, or delete dorms.</p>
+
+  {% if error %}
+    <div class="errors">{{ error }}</div>
+  {% endif %}
+
+  <form method="post">
+    <label class="field">
+      <span>Password</span>
+      <input type="password" name="password" required autofocus>
+    </label>
+    <button type="submit" class="btn">Log in</button>
+  </form>
+</section>
+{% endblock %}
