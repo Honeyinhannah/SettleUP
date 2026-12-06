@@ -304,4 +304,51 @@
     </div>
 
     <div class="sidebar-card" style="padding:1.1rem 1.35rem;">
-      <div style="font-size:0.75rem; font-weight:7
+      <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:0.35rem;">
+        Listing Source
+      </div>
+      {% if dorm.is_verified %}
+        <div style="font-weight:700; color:var(--green);">✓ Verified Landlord Posting</div>
+        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
+          Submitted and verified by the property owner or authorized caretaker.
+        </p>
+      {% else %}
+        <div style="font-weight:700; color:var(--maroon);">Student-Crowdsourced Posting</div>
+        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
+          Shared by {{ dorm.owner_username or 'a UP Mindanao student' }} to help fellow Iskolar ng Bayan.
+        </p>
+      {% endif %}
+    </div>
+  </aside>
+</div>
+
+<script>
+  // Main dorm gallery: clicking a thumbnail swaps the big photo
+  function swapHeroPhoto(url, btn) {
+    var img = document.getElementById('hero-photo-img');
+    var link = document.getElementById('hero-photo-link');
+    var full = document.getElementById('hero-full-btn');
+    if (img) img.src = url;
+    if (link) link.href = url;
+    if (full) full.href = url;
+    document.querySelectorAll('.hero-thumb-btn').forEach(function (b) {
+      b.style.borderColor = 'transparent';
+    });
+    if (btn) btn.style.borderColor = 'var(--maroon)';
+  }
+
+  // Room cards: clicking a thumbnail swaps that card's photo only
+  function swapRoomPhoto(url, btn) {
+    var card = btn.closest('.room-display-card');
+    if (!card) return;
+    var img = card.querySelector('.room-main-img');
+    var link = card.querySelector('.room-main-link');
+    if (img) img.src = url;
+    if (link) link.href = url;
+    card.querySelectorAll('.room-thumb-btn').forEach(function (b) {
+      b.style.borderColor = 'var(--border)';
+    });
+    btn.style.borderColor = 'var(--maroon)';
+  }
+</script>
+{% endblock %}
