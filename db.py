@@ -4,8 +4,11 @@ import os
 import ssl
 import certifi
 import pymysql
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
+# What the environment held BEFORE reading any .env file (e.g. Render dashboard value)
+_BEFORE = os.environ.get("DB_PASSWORD") or ""
+_DOTENV_PATH = find_dotenv()
 load_dotenv(override=True)
 
 
@@ -39,7 +42,8 @@ def get_connection():
     except pymysql.err.OperationalError as e:
         if e.args and e.args[0] == 1045:
             logging.getLogger(__name__).error(
-                "DB LOGIN FAILED: user=%r host=%r password %s",
+                "DB LOGIN FAILED: user=%r host=%r | used: %s | before .env: %s | .env file found: %r",
                 kwargs["user"], host, _fingerprint(kwargs["password"]),
+                _fingerprint(_BEFORE), _DOTENV_PATH,
             )
         raise
