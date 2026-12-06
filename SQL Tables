@@ -217,3 +217,33 @@ CREATE TABLE verification_requests (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     FOREIGN KEY (reviewed_by) REFERENCES users(user_id) ON DELETE SET NULL
 );
+-- Room Option Cards 
+CREATE TABLE IF NOT EXISTS dorm_room_options (
+    option_id INT AUTO_INCREMENT PRIMARY KEY,
+    dorm_id INT NOT NULL,
+    roomtype_id INT NOT NULL,
+    bed_type_id INT NOT NULL,
+    monthly_rate DECIMAL(10,2) NOT NULL,
+    rate_charge_type_id INT NOT NULL,
+    available_slots INT NULL,
+    room_notes VARCHAR(255) NULL,
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE,
+    FOREIGN KEY (roomtype_id) REFERENCES room_types(roomtype_id),
+    FOREIGN KEY (bed_type_id) REFERENCES bed_types(bed_type_id),
+    FOREIGN KEY (rate_charge_type_id) REFERENCES rate_charge_type(rate_charge_type_id)
+);
+CREATE TABLE IF NOT EXISTS dorm_room_options (
+    option_id INT AUTO_INCREMENT PRIMARY KEY,
+    dorm_id INT NOT NULL,
+    roomtype_id INT NOT NULL,
+    bed_type_id INT NOT NULL,
+    monthly_rate DECIMAL(10,2) NOT NULL,
+    rate_charge_type_id INT NOT NULL,
+    available_slots INT NULL,
+    room_notes VARCHAR(255) NULL,
+    room_image_url VARCHAR(500) NULL,
+    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE,
+    FOREIGN KEY (roomtype_id) REFERENCES room_types(roomtype_id),
+    FOREIGN KEY (bed_type_id) REFERENCES bed_types(bed_type_id),
+    FOREIGN KEY (rate_charge_type_id) REFERENCES rate_charge_type(rate_charge_type_id)
+);

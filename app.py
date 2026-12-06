@@ -3,6 +3,8 @@ import os
 import re
 from decimal import Decimal, InvalidOperation
 
+import cloudinary
+import cloudinary.uploader
 from dotenv import load_dotenv
 from flask import Flask, render_template, abort, request, redirect, url_for, session
 from werkzeug.datastructures import MultiDict
@@ -15,11 +17,43 @@ load_dotenv(override=True)
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY") or os.urandom(24)
 
+if os.getenv("CLOUDINARY_CLOUD_NAME"):
+    cloudinary.config(
+        cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
+        api_key=os.getenv("CLOUDINARY_API_KEY"),
+        api_secret=os.getenv("CLOUDINARY_API_SECRET"),
+        secure=True,
+    )
+
+
+def upload_image_to_cloudinary(file_storage, folder="settleup"):
+    """Upload a Werkzeug FileStorage object to Cloudinary and return its secure HTTPS URL."""
+    if not file_storage or not file_storage.filename:
+        return None
+    if not os.getenv("CLOUDINARY_CLOUD_NAME"):
+        raise RuntimeError("Cloudinary credentials are missing in environment variables.")
+    result = cloudinary.uploader.upload(
+        file_storage,
+        folder=folder,
+        resource_type="image",
+        transformation=[{"width": 1600, "crop": "limit", "quality": "auto"}],
+    )
+    return result.get("secure_url")
+
+
+def split_image_urls(raw_text):
+    """Split newline- or comma-separated HTTP image URLs into a clean deduplicated list."""
+    if not raw_text:
+        return []
+    urls = []
+    for part in re.split(r"[\r\n,]+", raw_text):
+        clean = part.strip()
+        if clean and clean not in urls:
+            urls.append(clean)
+    return urls
+
 
 # ---------- Schema self-check (runs once when the app starts) ----------
-# The live TiDB database was loaded from an older SQL dump, so it can be missing
-# columns the code needs. This only ADDS missing columns or relaxes NOT NULL on an
-# old column. It never drops, renames or deletes anything, and is safe to re-run.
 
 REQUIRED_COLUMNS = [
     ("verification_requests", "dorm_name", "VARCHAR(300) NULL"),
@@ -28,9 +62,12 @@ REQUIRED_COLUMNS = [
     ("verification_requests", "submitted_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"),
     ("verification_requests", "reviewed_at", "TIMESTAMP NULL DEFAULT NULL"),
     ("Dorm", "user_id", "INT NULL"),
+    ("Dorm", "contact_number", "VARCHAR(50) NULL"),
+    ("Dorm", "dorm_fb_page", "VARCHAR(500) NULL"),
+    ("Landlord_caretaker_info", "consent_to_display", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("dorm_room_options", "room_image_url", "VARCHAR(500) NULL"),
 ]
 
-# Old columns the new verification form no longer fills, so they must accept NULL.
 NULLABLE_COLUMNS = [
     ("verification_requests", "proof_document", "VARCHAR(255) NULL"),
 ]
@@ -40,7 +77,7 @@ def _apply_schema_change(cur, sql):
     try:
         cur.execute(sql)
         app.logger.warning("Schema check applied: %s", sql)
-    except Exception as exc:  # e.g. another Gunicorn worker made the same change a moment ago
+    except Exception as exc:
         app.logger.warning("Schema check skipped (%s): %s", exc, sql)
 
 
@@ -54,6 +91,39 @@ def ensure_schema():
         with conn.cursor() as cur:
             cur.execute("SELECT DATABASE() AS db")
             app.logger.warning("Schema check running on database: %s", cur.fetchone()["db"])
+
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dorm_room_options (
+                    option_id INT AUTO_INCREMENT PRIMARY KEY,
+                    dorm_id INT NOT NULL,
+                    roomtype_id INT NOT NULL,
+                    bed_type_id INT NOT NULL,
+                    monthly_rate DECIMAL(10,2) NOT NULL,
+                    rate_charge_type_id INT NOT NULL,
+                    available_slots INT NULL,
+                    room_notes VARCHAR(255) NULL,
+                    room_image_url VARCHAR(500) NULL,
+                    FOREIGN KEY (dorm_id) REFERENCES Dorm(dorm_id) ON DELETE CASCADE,
+                    FOREIGN KEY (roomtype_id) REFERENCES room_types(roomtype_id),
+                    FOREIGN KEY (bed_type_id) REFERENCES bed_types(bed_type_id),
+                    FOREIGN KEY (rate_charge_type_id) REFERENCES rate_charge_type(rate_charge_type_id)
+                )
+                """
+            )
+
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS room_option_images (
+                    room_image_id INT AUTO_INCREMENT PRIMARY KEY,
+                    option_id INT NOT NULL,
+                    image_path VARCHAR(500) NOT NULL,
+                    sort_order INT NOT NULL DEFAULT 0,
+                    FOREIGN KEY (option_id) REFERENCES dorm_room_options(option_id) ON DELETE CASCADE
+                )
+                """
+            )
+
             cur.execute(
                 "SELECT TABLE_NAME AS t, COLUMN_NAME AS c, IS_NULLABLE AS n "
                 "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
@@ -67,6 +137,20 @@ def ensure_schema():
             for table, column, definition in NULLABLE_COLUMNS:
                 if existing.get((table.lower(), column.lower())) == "NO":
                     _apply_schema_change(cur, f"ALTER TABLE `{table}` MODIFY COLUMN `{column}` {definition}")
+
+            # One-time backfill for any legacy single room_image_url entries
+            cur.execute(
+                """
+                INSERT INTO room_option_images (option_id, image_path, sort_order)
+                SELECT o.option_id, o.room_image_url, 0
+                FROM dorm_room_options o
+                WHERE o.room_image_url IS NOT NULL AND o.room_image_url != ''
+                  AND NOT EXISTS (
+                      SELECT 1 FROM room_option_images ri WHERE ri.option_id = o.option_id
+                  )
+                """
+            )
+
         conn.commit()
     finally:
         conn.close()
@@ -410,15 +494,52 @@ def dorm_detail(dorm_id):
 
             cur.execute(
                 """
-                SELECT image_path FROM dorm_images
-                WHERE dorm_id = %s
-                ORDER BY is_cover DESC, dorm_image_id ASC
-                LIMIT 1
+                SELECT o.option_id, o.monthly_rate, o.available_slots, o.room_notes, o.room_image_url,
+                       rt.roomtype_name, bt.bed_type_name, rct.rate_charge_type_name
+                FROM dorm_room_options o
+                JOIN room_types rt ON rt.roomtype_id = o.roomtype_id
+                JOIN bed_types bt ON bt.bed_type_id = o.bed_type_id
+                JOIN rate_charge_type rct ON rct.rate_charge_type_id = o.rate_charge_type_id
+                WHERE o.dorm_id = %s
+                ORDER BY o.monthly_rate ASC, o.option_id ASC
                 """,
                 (dorm_id,),
             )
-            img_row = cur.fetchone()
-            dorm["cover_image"] = img_row["image_path"] if img_row else None
+            room_options = cur.fetchall()
+
+            if room_options:
+                opt_ids = [o["option_id"] for o in room_options]
+                ph = ", ".join(["%s"] * len(opt_ids))
+                cur.execute(
+                    f"""
+                    SELECT option_id, image_path
+                    FROM room_option_images
+                    WHERE option_id IN ({ph})
+                    ORDER BY sort_order ASC, room_image_id ASC
+                    """,
+                    opt_ids,
+                )
+                room_img_map = {}
+                for r in cur.fetchall():
+                    room_img_map.setdefault(r["option_id"], []).append(r["image_path"])
+                for o in room_options:
+                    imgs = room_img_map.get(o["option_id"], [])
+                    if not imgs and o.get("room_image_url"):
+                        imgs = [o["room_image_url"]]
+                    o["images"] = imgs
+
+            cur.execute(
+                """
+                SELECT dorm_image_id, image_path, is_cover
+                FROM dorm_images
+                WHERE dorm_id = %s
+                ORDER BY is_cover DESC, dorm_image_id ASC
+                """,
+                (dorm_id,),
+            )
+            dorm_images = cur.fetchall()
+            dorm["cover_image"] = dorm_images[0]["image_path"] if dorm_images else None
+            dorm["gallery_images"] = [img["image_path"] for img in dorm_images]
             dorm["is_verified"] = bool(dorm.get("is_verified", False))
 
             cur.execute(
@@ -481,6 +602,7 @@ def dorm_detail(dorm_id):
         is_saved=is_saved,
         user_review=user_review,
         can_manage=can_manage_dorm(dorm.get("user_id")),
+        room_options=room_options,
         **lists,
     )
 
@@ -619,10 +741,16 @@ JUNCTIONS = {
 
 
 def load_lookups(cur):
-    """Read every menu list from the database."""
+    """Read every menu list from the database, keeping 'Other' at the bottom."""
     lookups = {}
     for key, (table, id_col, name_col) in LOOKUPS.items():
-        cur.execute(f"SELECT {id_col} AS id, {name_col} AS name FROM {table} ORDER BY {id_col}")
+        cur.execute(
+            f"""
+            SELECT {id_col} AS id, {name_col} AS name
+            FROM {table}
+            ORDER BY CASE WHEN LOWER(TRIM({name_col})) = 'other' THEN 1 ELSE 0 END, {id_col}
+            """
+        )
         rows = cur.fetchall()
         if key == "inclusions":
             for row in rows:
@@ -632,20 +760,37 @@ def load_lookups(cur):
     return lookups
 
 
+def get_or_create_lookup(cur, lookup_key, raw_text):
+    """Insert a new value into a lookup table (case-insensitive) and return its ID."""
+    table, id_col, name_col = LOOKUPS[lookup_key]
+    clean = " ".join(raw_text.split()).strip()
+    formatted = clean[0].upper() + clean[1:]
+
+    cur.execute(f"SELECT {id_col} AS id FROM {table} WHERE LOWER({name_col}) = LOWER(%s)", (formatted,))
+    row = cur.fetchone()
+    if row:
+        return row["id"]
+
+    cur.execute(f"INSERT IGNORE INTO {table} ({name_col}) VALUES (%s)", (formatted,))
+    if cur.lastrowid:
+        return cur.lastrowid
+
+    cur.execute(f"SELECT {id_col} AS id FROM {table} WHERE LOWER({name_col}) = LOWER(%s)", (formatted,))
+    return cur.fetchone()["id"]
+
+
 def load_dorm_form(cur, dorm_id):
-    """Fetch existing dorm data and pack it into a MultiDict so admin_form.html
-    can pre-fill every input using .get() and .getlist()."""
+    """Fetch existing dorm data, MultiDict form values, dorm gallery images, and room option cards."""
     cur.execute(EDIT_SQL, (dorm_id,))
     row = cur.fetchone()
     if row is None:
-        return None, None
+        return None, None, [], []
 
     cur.execute(
-        "SELECT image_path FROM dorm_images WHERE dorm_id = %s ORDER BY is_cover DESC, dorm_image_id ASC LIMIT 1",
+        "SELECT dorm_image_id, image_path, is_cover FROM dorm_images WHERE dorm_id = %s ORDER BY is_cover DESC, dorm_image_id ASC",
         (dorm_id,),
     )
-    img_row = cur.fetchone()
-    cover_image = img_row["image_path"] if img_row else ""
+    existing_dorm_images = cur.fetchall()
 
     def s(val):
         return "" if val is None else str(val)
@@ -657,7 +802,7 @@ def load_dorm_form(cur, dorm_id):
         "lc_socmed": s(row["landlord_caretaker_socmed"]),
         "consent": "1" if row.get("consent_to_display") else "",
         "dorm_name": s(row["dorm_name"]),
-        "cover_image": cover_image,
+        "cover_image": "",
         "contact_number": s(row.get("contact_number")),
         "fb_page": s(row.get("dorm_fb_page")),
         "street": s(row["street"]),
@@ -685,7 +830,41 @@ def load_dorm_form(cur, dorm_id):
         for item in cur.fetchall():
             form.add(key, str(item["id"]))
 
-    return row, form
+    cur.execute(
+        """
+        SELECT option_id, roomtype_id, bed_type_id, monthly_rate, rate_charge_type_id,
+               available_slots, room_notes, room_image_url
+        FROM dorm_room_options
+        WHERE dorm_id = %s
+        ORDER BY option_id ASC
+        """,
+        (dorm_id,),
+    )
+    room_options = cur.fetchall()
+
+    if room_options:
+        opt_ids = [o["option_id"] for o in room_options]
+        ph = ", ".join(["%s"] * len(opt_ids))
+        cur.execute(
+            f"""
+            SELECT option_id, image_path
+            FROM room_option_images
+            WHERE option_id IN ({ph})
+            ORDER BY sort_order ASC, room_image_id ASC
+            """,
+            opt_ids,
+        )
+        img_map = {}
+        for r in cur.fetchall():
+            img_map.setdefault(r["option_id"], []).append(r["image_path"])
+        for o in room_options:
+            imgs = img_map.get(o["option_id"], [])
+            if not imgs and o.get("room_image_url"):
+                imgs = [o["room_image_url"]]
+            o["existing_images"] = imgs
+            o["room_image_url"] = ""
+
+    return row, form, room_options, existing_dorm_images
 
 
 def to_decimal(text):
@@ -697,10 +876,157 @@ def to_decimal(text):
         return None
 
 
-def validate(form, lookups):
+def extract_room_options_from_form(form):
+    """Rebuild raw room option dicts from POST data so form re-renders preserve user input on error."""
+    rt_list = form.getlist("opt_roomtype_id")
+    other_rt_list = form.getlist("opt_other_roomtype")
+    bt_list = form.getlist("opt_bed_type_id")
+    other_bt_list = form.getlist("opt_other_bed_type")
+    rate_list = form.getlist("opt_monthly_rate")
+    ct_list = form.getlist("opt_charge_type_id")
+    other_ct_list = form.getlist("opt_other_charge_type")
+    slots_list = form.getlist("opt_available_slots")
+    notes_list = form.getlist("opt_room_notes")
+    img_list = form.getlist("opt_room_image_url")
+    kept_imgs_list = form.getlist("opt_kept_images")
+
+    row_count = max(len(rt_list), len(bt_list), len(rate_list), 0)
+    raw = []
+    for i in range(row_count):
+        rt = rt_list[i] if i < len(rt_list) else ""
+        bt = bt_list[i] if i < len(bt_list) else ""
+        rate = rate_list[i] if i < len(rate_list) else ""
+        ct = ct_list[i] if i < len(ct_list) else ""
+        slots = slots_list[i] if i < len(slots_list) else ""
+        notes = notes_list[i] if i < len(notes_list) else ""
+        img = img_list[i] if i < len(img_list) else ""
+        kept_raw = kept_imgs_list[i] if i < len(kept_imgs_list) else ""
+        raw.append({
+            "roomtype_id": int(rt) if rt.isdigit() else None,
+            "other_roomtype": other_rt_list[i] if i < len(other_rt_list) else "",
+            "bed_type_id": int(bt) if bt.isdigit() else None,
+            "other_bed_type": other_bt_list[i] if i < len(other_bt_list) else "",
+            "monthly_rate": rate,
+            "rate_charge_type_id": int(ct) if ct.isdigit() else None,
+            "other_charge_type": other_ct_list[i] if i < len(other_ct_list) else "",
+            "available_slots": slots,
+            "room_notes": notes,
+            "room_image_url": img,
+            "existing_images": split_image_urls(kept_raw),
+        })
+    return raw
+
+
+def parse_room_options(form, files, lookups):
+    """Validate repeatable room option cards from the form (including 'Other' & multi-file uploads)."""
+    rt_map = {r["id"]: r["name"].strip().lower() for r in lookups["room_types"]}
+    bt_map = {r["id"]: r["name"].strip().lower() for r in lookups["bed_types"]}
+    ct_map = {r["id"]: r["name"].strip().lower() for r in lookups["charge_types"]}
+
+    rt_list = form.getlist("opt_roomtype_id")
+    other_rt_list = form.getlist("opt_other_roomtype")
+    bt_list = form.getlist("opt_bed_type_id")
+    other_bt_list = form.getlist("opt_other_bed_type")
+    rate_list = form.getlist("opt_monthly_rate")
+    ct_list = form.getlist("opt_charge_type_id")
+    other_ct_list = form.getlist("opt_other_charge_type")
+    slots_list = form.getlist("opt_available_slots")
+    notes_list = form.getlist("opt_room_notes")
+    img_url_list = form.getlist("opt_room_image_url")
+    kept_imgs_list = form.getlist("opt_kept_images")
+    card_keys = form.getlist("opt_card_key")
+
+    options = []
+    errors = []
+    row_count = max(len(rt_list), len(bt_list), len(rate_list), 0)
+
+    for i in range(row_count):
+        rt = (rt_list[i] if i < len(rt_list) else "").strip()
+        other_rt = (other_rt_list[i] if i < len(other_rt_list) else "").strip()
+        bt = (bt_list[i] if i < len(bt_list) else "").strip()
+        other_bt = (other_bt_list[i] if i < len(other_bt_list) else "").strip()
+        rate_str = (rate_list[i] if i < len(rate_list) else "").strip()
+        ct = (ct_list[i] if i < len(ct_list) else "").strip()
+        other_ct = (other_ct_list[i] if i < len(other_ct_list) else "").strip()
+        slots_str = (slots_list[i] if i < len(slots_list) else "").strip()
+        notes = (notes_list[i] if i < len(notes_list) else "").strip() or None
+        raw_urls = img_url_list[i] if i < len(img_url_list) else ""
+        kept_urls = split_image_urls(kept_imgs_list[i] if i < len(kept_imgs_list) else "")
+        card_key = (card_keys[i] if i < len(card_keys) else "").strip()
+
+        card_files = [
+            f for f in files.getlist(f"opt_room_image_files_{card_key}")
+            if f and f.filename
+        ] if card_key else []
+        pasted_urls = split_image_urls(raw_urls)
+
+        if not any([rt, bt, rate_str, slots_str, notes, pasted_urls, kept_urls, card_files]):
+            continue
+
+        row_errors = []
+        rate = to_decimal(rate_str)
+
+        rt_id = int(rt) if rt.isdigit() and int(rt) in rt_map else None
+        if rt_id is None:
+            row_errors.append(f"Room card #{i + 1}: select a valid room type.")
+        elif rt_map[rt_id] == "other" and not other_rt:
+            row_errors.append(f"Room card #{i + 1}: please specify the room type.")
+
+        bt_id = int(bt) if bt.isdigit() and int(bt) in bt_map else None
+        if bt_id is None:
+            row_errors.append(f"Room card #{i + 1}: select a valid bed type.")
+        elif bt_map[bt_id] == "other" and not other_bt:
+            row_errors.append(f"Room card #{i + 1}: please specify the bed type.")
+
+        if rate is None or rate <= 0:
+            row_errors.append(f"Room card #{i + 1}: enter a valid monthly rate.")
+
+        ct_id = int(ct) if ct.isdigit() and int(ct) in ct_map else None
+        if ct_id is None:
+            row_errors.append(f"Room card #{i + 1}: select how the rate is charged.")
+        elif ct_map[ct_id] == "other" and not other_ct:
+            row_errors.append(f"Room card #{i + 1}: please specify how the rate is charged.")
+
+        slots = None
+        if slots_str:
+            if slots_str.isdigit():
+                slots = int(slots_str)
+            else:
+                row_errors.append(f"Room card #{i + 1}: available slots must be a whole number.")
+
+        for u in pasted_urls:
+            if not u.lower().startswith("http"):
+                row_errors.append(f"Room card #{i + 1}: every pasted room photo URL must start with http.")
+                break
+
+        errors.extend(row_errors)
+        if not row_errors:
+            options.append({
+                "roomtype_id": rt_id,
+                "other_roomtype": other_rt if rt_map[rt_id] == "other" else None,
+                "bed_type_id": bt_id,
+                "other_bed_type": other_bt if bt_map[bt_id] == "other" else None,
+                "monthly_rate": rate,
+                "rate_charge_type_id": ct_id,
+                "other_charge_type": other_ct if ct_map[ct_id] == "other" else None,
+                "available_slots": slots,
+                "room_notes": notes,
+                "kept_image_urls": kept_urls,
+                "pasted_image_urls": pasted_urls,
+                "room_image_files": card_files,
+                "final_images": [],
+            })
+
+    return options, errors
+
+
+def validate(form, files, lookups):
     """Check the form. Returns (clean_data, list_of_error_messages)."""
     errors = []
-    valid_ids = {key: {row["id"] for row in rows} for key, rows in lookups.items()}
+    id_to_name = {
+        key: {row["id"]: row["name"].strip().lower() for row in rows}
+        for key, rows in lookups.items()
+    }
 
     def get(field):
         return (form.get(field) or "").strip()
@@ -716,14 +1042,25 @@ def validate(form, lookups):
 
     def pick(field, lookup_key, label):
         value = get(field)
-        if not value.isdigit() or int(value) not in valid_ids[lookup_key]:
+        if not value.isdigit() or int(value) not in id_to_name[lookup_key]:
             errors.append(f"Choose an option for {label}.")
-            return None
-        return int(value)
+            return None, None
+        picked_id = int(value)
+        if id_to_name[lookup_key][picked_id] == "other":
+            other_txt = get(f"other_{field}")
+            if not other_txt:
+                errors.append(f"Please specify {label.lower()}.")
+            return picked_id, other_txt
+        return picked_id, None
 
-    def picks(lookup_key):
-        chosen = {int(v) for v in form.getlist(lookup_key) if v.isdigit()}
-        return sorted(chosen & valid_ids[lookup_key])
+    def picks(lookup_key, label):
+        chosen = {int(v) for v in form.getlist(lookup_key) if v.isdigit()} & set(id_to_name[lookup_key].keys())
+        other_ids = [cid for cid in chosen if id_to_name[lookup_key][cid] == "other"]
+        other_txt = get(f"other_{lookup_key}")
+        if other_ids and not other_txt:
+            errors.append(f"Please specify {label.lower()}.")
+        clean_ids = sorted(cid for cid in chosen if id_to_name[lookup_key][cid] != "other")
+        return clean_ids, (other_txt if other_ids else None)
 
     def link(field, label):
         value = optional(field)
@@ -731,14 +1068,36 @@ def validate(form, lookups):
             errors.append(f"{label} must start with http (or leave it blank).")
         return value
 
+    room_options, opt_errors = parse_room_options(form, files, lookups)
+    errors.extend(opt_errors)
+
+    role_id, other_role = pick("role_id", "roles", "Role")
+    dormer_type_id, other_dormer_type = pick("dormer_type_id", "dormer_types", "Who can stay")
+    curfew_id, other_curfew = pick("curfew_id", "curfews", "Curfew")
+    visitor_policy_id, other_visitor = pick("visitor_policy_id", "visitor_policies", "Visitors")
+    cooking_id, other_cooking = pick("room_cooking_policy_id", "cooking_policies", "Cooking in room")
+    min_stay_id, other_min_stay = pick("min_stay_id", "min_stays", "Minimum stay")
+
+    dorm_files = [f for f in files.getlist("dorm_image_files") if f and f.filename]
+    dorm_pasted_urls = split_image_urls(form.get("cover_image"))
+    kept_dorm_urls = split_image_urls(form.get("kept_dorm_images"))
+    for u in dorm_pasted_urls:
+        if not u.lower().startswith("http"):
+            errors.append("Every pasted dorm photo URL must start with http.")
+            break
+
     d = {
         "lc_first": required("lc_first", "Landlord first name"),
         "lc_last": required("lc_last", "Landlord last name"),
-        "role_id": pick("role_id", "roles", "Role"),
+        "role_id": role_id,
+        "other_role": other_role,
         "lc_socmed": link("lc_socmed", "Social media link"),
         "consent": form.get("consent") == "1",
         "dorm_name": required("dorm_name", "Dorm name"),
-        "cover_image": link("cover_image", "Cover photo URL"),
+        "kept_dorm_urls": kept_dorm_urls,
+        "dorm_pasted_urls": dorm_pasted_urls,
+        "dorm_image_files": dorm_files,
+        "final_dorm_images": [],
         "fb_page": link("fb_page", "Facebook page link"),
         "street": optional("street"),
         "purok": optional("purok"),
@@ -746,13 +1105,18 @@ def validate(form, lookups):
         "barangay": required("barangay", "Barangay"),
         "city": required("city", "City"),
         "landmark": optional("landmark"),
-        "dormer_type_id": pick("dormer_type_id", "dormer_types", "Who can stay"),
-        "curfew_id": pick("curfew_id", "curfews", "Curfew"),
-        "visitor_policy_id": pick("visitor_policy_id", "visitor_policies", "Visitors"),
-        "room_cooking_policy_id": pick("room_cooking_policy_id", "cooking_policies", "Cooking in room"),
-        "min_stay_id": pick("min_stay_id", "min_stays", "Minimum stay"),
-        "rate_charge_type_id": pick("rate_charge_type_id", "charge_types", "How the rate is charged"),
+        "dormer_type_id": dormer_type_id,
+        "other_dormer_type": other_dormer_type,
+        "curfew_id": curfew_id,
+        "other_curfew": other_curfew,
+        "visitor_policy_id": visitor_policy_id,
+        "other_visitor": other_visitor,
+        "room_cooking_policy_id": cooking_id,
+        "other_cooking": other_cooking,
+        "min_stay_id": min_stay_id,
+        "other_min_stay": other_min_stay,
         "rate_notes": optional("rate_notes"),
+        "room_options": room_options,
     }
 
     contact = re.sub(r"[\s-]", "", get("contact_number"))
@@ -764,14 +1128,26 @@ def validate(form, lookups):
     if d["pets_allowed"] not in ("Yes", "No"):
         errors.append("Choose Yes or No for pets.")
 
-    d["min_rate"] = to_decimal(get("min_rate"))
-    d["max_rate"] = to_decimal(get("max_rate"))
-    if d["min_rate"] is None or d["min_rate"] < 0:
-        errors.append("Enter a valid minimum rate.")
-    if d["max_rate"] is None or d["max_rate"] < 0:
-        errors.append("Enter a valid maximum rate.")
-    if d["min_rate"] is not None and d["max_rate"] is not None and d["max_rate"] < d["min_rate"]:
-        errors.append("Maximum rate can't be lower than the minimum rate.")
+    d["other_junctions"] = {}
+    for key, label in (
+        ("inclusions", "Rate inclusions"),
+        ("amenities", "Amenities"),
+        ("safety_features", "Safety features"),
+    ):
+        ids, other_txt = picks(key, label)
+        d[key] = ids
+        d["other_junctions"][key] = other_txt
+
+    d["room_types"] = []
+    d["bed_types"] = []
+
+    if room_options:
+        rates = [o["monthly_rate"] for o in room_options]
+        d["min_rate"] = min(rates)
+        d["max_rate"] = max(rates)
+        d["rate_charge_type_id"] = room_options[0]["rate_charge_type_id"]
+    else:
+        errors.append("Add at least one room option card.")
 
     advance = get("advance_months") or "0"
     if advance.isdigit():
@@ -783,19 +1159,109 @@ def validate(form, lookups):
     if d["security_deposit"] is None or d["security_deposit"] < 0:
         errors.append("Security deposit must be 0 or more.")
 
-    for key in JUNCTIONS:
-        d[key] = picks(key)
-    if not d["room_types"]:
-        errors.append("Tick at least one room type.")
-    if not d["inclusions"]:
+    if not d["inclusions"] and not d["other_junctions"].get("inclusions"):
         errors.append("Tick at least one rate inclusion (choose None if utilities are separate).")
 
     return d, errors
 
 
+def upload_pending_images(d):
+    """Upload all attached dorm and room image files to Cloudinary and merge with kept/pasted URLs."""
+    dorm_urls = list(d.get("kept_dorm_urls", []))
+    for f in d.get("dorm_image_files", []):
+        uploaded = upload_image_to_cloudinary(f, folder="settleup/dorms")
+        if uploaded and uploaded not in dorm_urls:
+            dorm_urls.append(uploaded)
+    for u in d.get("dorm_pasted_urls", []):
+        if u not in dorm_urls:
+            dorm_urls.append(u)
+    d["final_dorm_images"] = dorm_urls
+
+    for opt in d.get("room_options", []):
+        opt_urls = list(opt.get("kept_image_urls", []))
+        for f in opt.get("room_image_files", []):
+            uploaded = upload_image_to_cloudinary(f, folder="settleup/rooms")
+            if uploaded and uploaded not in opt_urls:
+                opt_urls.append(uploaded)
+        for u in opt.get("pasted_image_urls", []):
+            if u not in opt_urls:
+                opt_urls.append(u)
+        opt["final_images"] = opt_urls
+
+
+def resolve_all_other_lookups(cur, d):
+    """Turn any 'Other' selections into real rows in their lookup tables before saving."""
+    if d.get("other_role"):
+        d["role_id"] = get_or_create_lookup(cur, "roles", d["other_role"])
+    if d.get("other_dormer_type"):
+        d["dormer_type_id"] = get_or_create_lookup(cur, "dormer_types", d["other_dormer_type"])
+    if d.get("other_curfew"):
+        d["curfew_id"] = get_or_create_lookup(cur, "curfews", d["other_curfew"])
+    if d.get("other_visitor"):
+        d["visitor_policy_id"] = get_or_create_lookup(cur, "visitor_policies", d["other_visitor"])
+    if d.get("other_cooking"):
+        d["room_cooking_policy_id"] = get_or_create_lookup(cur, "cooking_policies", d["other_cooking"])
+    if d.get("other_min_stay"):
+        d["min_stay_id"] = get_or_create_lookup(cur, "min_stays", d["other_min_stay"])
+
+    for key, other_txt in d.get("other_junctions", {}).items():
+        if other_txt:
+            merged = set(d[key])
+            for part in other_txt.split(","):
+                if part.strip():
+                    merged.add(get_or_create_lookup(cur, key, part))
+            d[key] = sorted(merged)
+
+    for opt in d.get("room_options", []):
+        if opt.get("other_roomtype"):
+            opt["roomtype_id"] = get_or_create_lookup(cur, "room_types", opt["other_roomtype"])
+        if opt.get("other_bed_type"):
+            opt["bed_type_id"] = get_or_create_lookup(cur, "bed_types", opt["other_bed_type"])
+        if opt.get("other_charge_type"):
+            opt["rate_charge_type_id"] = get_or_create_lookup(cur, "charge_types", opt["other_charge_type"])
+
+    if d.get("room_options"):
+        d["rate_charge_type_id"] = d["room_options"][0]["rate_charge_type_id"]
+        d["room_types"] = sorted({o["roomtype_id"] for o in d["room_options"]})
+        d["bed_types"] = sorted({o["bed_type_id"] for o in d["room_options"]})
+
+
+def _insert_room_options_and_images(cur, dorm_id, room_options):
+    for o in room_options:
+        imgs = o.get("final_images", [])
+        cover_room_img = imgs[0] if imgs else None
+        cur.execute(
+            """
+            INSERT INTO dorm_room_options
+                (dorm_id, roomtype_id, bed_type_id, monthly_rate,
+                 rate_charge_type_id, available_slots, room_notes, room_image_url)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                dorm_id,
+                o["roomtype_id"],
+                o["bed_type_id"],
+                o["monthly_rate"],
+                o["rate_charge_type_id"],
+                o["available_slots"],
+                o["room_notes"],
+                cover_room_img,
+            ),
+        )
+        option_id = cur.lastrowid
+        if imgs:
+            cur.executemany(
+                "INSERT INTO room_option_images (option_id, image_path, sort_order) VALUES (%s, %s, %s)",
+                [(option_id, url, idx) for idx, url in enumerate(imgs)],
+            )
+
+
 def save_dorm(conn, d, owner_user_id=None):
     """Insert everything in ONE transaction. Nothing is permanent until commit()."""
+    upload_pending_images(d)
     with conn.cursor() as cur:
+        resolve_all_other_lookups(cur, d)
+
         cur.execute(
             "INSERT INTO dormlocation (street, purok, sitio, barangay, city, landmark) "
             "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -822,10 +1288,10 @@ def save_dorm(conn, d, owner_user_id=None):
         )
         dorm_id = cur.lastrowid
 
-        if d["cover_image"]:
-            cur.execute(
-                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, TRUE)",
-                (dorm_id, d["cover_image"]),
+        if d["final_dorm_images"]:
+            cur.executemany(
+                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, %s)",
+                [(dorm_id, url, idx == 0) for idx, url in enumerate(d["final_dorm_images"])],
             )
 
         cur.execute(
@@ -841,13 +1307,19 @@ def save_dorm(conn, d, owner_user_id=None):
             if rows:
                 cur.executemany(f"INSERT INTO {table} (dorm_id, {id_col}) VALUES (%s, %s)", rows)
 
+        if d.get("room_options"):
+            _insert_room_options_and_images(cur, dorm_id, d["room_options"])
+
     conn.commit()
     return dorm_id
 
 
 def update_dorm(conn, dorm_id, location_id, landlord_id, d):
-    """Update all tables and replace junction rows in ONE transaction."""
+    """Update all tables and replace junction & room option rows in ONE transaction."""
+    upload_pending_images(d)
     with conn.cursor() as cur:
+        resolve_all_other_lookups(cur, d)
+
         cur.execute(
             "UPDATE dormlocation SET street=%s, purok=%s, sitio=%s, barangay=%s, city=%s, landmark=%s "
             "WHERE dormlocation_id=%s",
@@ -870,11 +1342,11 @@ def update_dorm(conn, dorm_id, location_id, landlord_id, d):
              d["contact_number"], d["fb_page"], dorm_id),
         )
 
-        cur.execute("DELETE FROM dorm_images WHERE dorm_id = %s AND is_cover = TRUE", (dorm_id,))
-        if d["cover_image"]:
-            cur.execute(
-                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, TRUE)",
-                (dorm_id, d["cover_image"]),
+        cur.execute("DELETE FROM dorm_images WHERE dorm_id = %s", (dorm_id,))
+        if d["final_dorm_images"]:
+            cur.executemany(
+                "INSERT INTO dorm_images (dorm_id, image_path, is_cover) VALUES (%s, %s, %s)",
+                [(dorm_id, url, idx == 0) for idx, url in enumerate(d["final_dorm_images"])],
             )
 
         cur.execute(
@@ -890,12 +1362,17 @@ def update_dorm(conn, dorm_id, location_id, landlord_id, d):
             if rows:
                 cur.executemany(f"INSERT INTO {table} (dorm_id, {id_col}) VALUES (%s, %s)", rows)
 
+        cur.execute("DELETE FROM dorm_room_options WHERE dorm_id = %s", (dorm_id,))
+        if d.get("room_options"):
+            _insert_room_options_and_images(cur, dorm_id, d["room_options"])
+
     conn.commit()
 
 
 def remove_dorm(conn, dorm_id, location_id, landlord_id):
-    """Delete junction rows, policies, Dorm, and unused location/landlord in ONE transaction."""
+    """Delete room options, junction rows, policies, Dorm, and unused location/landlord in ONE transaction."""
     with conn.cursor() as cur:
+        cur.execute("DELETE FROM dorm_room_options WHERE dorm_id = %s", (dorm_id,))
         for table, _ in JUNCTIONS.values():
             cur.execute(f"DELETE FROM {table} WHERE dorm_id = %s", (dorm_id,))
 
@@ -917,28 +1394,42 @@ def remove_dorm(conn, dorm_id, location_id, landlord_id):
 @app.route("/admin/dorm/new", methods=["GET", "POST"])
 def add_dorm():
     errors = []
+    room_options = []
+    existing_dorm_images = []
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             lookups = load_lookups(cur)
 
         if request.method == "POST":
-            data, errors = validate(request.form, lookups)
+            room_options = extract_room_options_from_form(request.form)
+            existing_dorm_images = [
+                {"image_path": u} for u in split_image_urls(request.form.get("kept_dorm_images"))
+            ]
+            data, errors = validate(request.form, request.files, lookups)
             if not errors:
                 try:
                     user = session.get("user")
                     owner_id = user["user_id"] if user else None
                     dorm_id = save_dorm(conn, data, owner_user_id=owner_id)
                     return redirect(url_for("dorm_detail", dorm_id=dorm_id))
-                except Exception:
+                except Exception as exc:
                     conn.rollback()
                     app.logger.exception("Saving the dorm failed")
-                    errors = ["Something went wrong while saving, so nothing was saved. "
+                    errors = [f"Something went wrong while saving ({exc}), so nothing was saved. "
                               "Your answers are still here. Please try again."]
     finally:
         conn.close()
 
-    return render_template("admin_form.html", lookups=lookups, form=request.form, errors=errors, editing=False)
+    return render_template(
+        "admin_form.html",
+        lookups=lookups,
+        form=request.form,
+        room_options=room_options,
+        existing_dorm_images=existing_dorm_images,
+        errors=errors,
+        editing=False,
+    )
 
 
 @app.route("/admin/dorm/<int:dorm_id>/edit", methods=["GET", "POST"])
@@ -948,7 +1439,7 @@ def edit_dorm(dorm_id):
     try:
         with conn.cursor() as cur:
             lookups = load_lookups(cur)
-            existing, form_data = load_dorm_form(cur, dorm_id)
+            existing, form_data, room_options, existing_dorm_images = load_dorm_form(cur, dorm_id)
             if existing is None:
                 abort(404)
             if not can_manage_dorm(existing.get("user_id")):
@@ -956,7 +1447,11 @@ def edit_dorm(dorm_id):
 
         if request.method == "POST":
             form_data = request.form
-            data, errors = validate(request.form, lookups)
+            room_options = extract_room_options_from_form(request.form)
+            existing_dorm_images = [
+                {"image_path": u} for u in split_image_urls(request.form.get("kept_dorm_images"))
+            ]
+            data, errors = validate(request.form, request.files, lookups)
             if not errors:
                 try:
                     update_dorm(
@@ -967,10 +1462,10 @@ def edit_dorm(dorm_id):
                         data,
                     )
                     return redirect(url_for("dorm_detail", dorm_id=dorm_id))
-                except Exception:
+                except Exception as exc:
                     conn.rollback()
                     app.logger.exception("Updating the dorm failed")
-                    errors = ["Something went wrong while updating, so nothing was changed. "
+                    errors = [f"Something went wrong while updating ({exc}), so nothing was changed. "
                               "Your answers are still here. Please try again."]
     finally:
         conn.close()
@@ -979,6 +1474,8 @@ def edit_dorm(dorm_id):
         "admin_form.html",
         lookups=lookups,
         form=form_data,
+        room_options=room_options,
+        existing_dorm_images=existing_dorm_images,
         errors=errors,
         editing=True,
         dorm_id=dorm_id,
@@ -1015,6 +1512,7 @@ def delete_dorm(dorm_id):
 
     return render_template("confirm_delete.html", dorm=dorm, error=error)
 
+
 # ---------- My Listings dashboard ----------
 
 @app.route("/my-listings")
@@ -1033,7 +1531,6 @@ def my_listings():
     """
     params = ()
     if not admin:
-        # Regular users only see the dorms they uploaded
         sql += " WHERE d.user_id = %s"
         params = (user["user_id"],)
     sql += " ORDER BY d.dorm_id DESC"
@@ -1048,6 +1545,7 @@ def my_listings():
         conn.close()
 
     return render_template("my_listings.html", dorms=dorms, showing_all=admin)
+
 
 # ---------- Landlord Verification Workflow ----------
 
@@ -1152,7 +1650,6 @@ def not_found(error):
 
 @app.errorhandler(500)
 def server_error(error):
-    # Flask has already written the full traceback to the server log (Render > Logs).
     return render_template("500.html"), 500
 
 

@@ -21,29 +21,184 @@
 {% endmacro %}
 
 {% macro select_field(name, label, options) %}
-  <label class="field">
-    <span>{{ label }} <b class="req">*</b></span>
-    <select name="{{ name }}" required>
-      <option value="">Choose…</option>
-      {% for o in options %}
-        <option value="{{ o.id }}" {% if form.get(name) == o.id|string %}selected{% endif %}>{{ o.name }}</option>
-      {% endfor %}
-    </select>
-  </label>
+  {% set selected_val = form.get(name) %}
+  {% set other_val = form.get('other_' + name, '') %}
+  <div class="field other-group">
+    <label style="display:flex; flex-direction:column; gap:0.35rem;">
+      <span>{{ label }} <b class="req">*</b></span>
+      <select name="{{ name }}" required onchange="toggleOtherSelect(this)">
+        <option value="">Choose…</option>
+        {% for o in options %}
+          <option value="{{ o.id }}"
+                  data-is-other="{{ '1' if o.name.strip().lower() == 'other' else '0' }}"
+                  {% if selected_val == o.id|string %}selected{% endif %}>
+            {{ o.name }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="other-input-wrap" style="margin-top:6px; {% if not other_val %}display:none;{% endif %}">
+      <input type="text" name="other_{{ name }}" value="{{ other_val }}"
+             placeholder="Please specify {{ label|lower }}…">
+    </div>
+  </div>
 {% endmacro %}
 
 {% macro check_group(name, label, options, required=false, hint="") %}
   {% set chosen = form.getlist(name) %}
-  <fieldset class="checks">
+  {% set other_val = form.get('other_' + name, '') %}
+  <fieldset class="checks other-group">
     <legend>{{ label }}{% if required %} <b class="req">*</b>{% endif %}</legend>
     {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
     {% for o in options %}
+      {% set is_other = o.name.strip().lower() == 'other' %}
       <label>
-        <input type="checkbox" name="{{ name }}" value="{{ o.id }}" {% if o.id|string in chosen %}checked{% endif %}>
+        <input type="checkbox" name="{{ name }}" value="{{ o.id }}"
+               {% if is_other %}onchange="toggleOtherCheckbox(this)"{% endif %}
+               {% if o.id|string in chosen %}checked{% endif %}>
         {{ o.name }}
       </label>
     {% endfor %}
+    <div class="other-input-wrap" style="margin-top:8px; width:100%; {% if not other_val %}display:none;{% endif %}">
+      <input type="text" name="other_{{ name }}" value="{{ other_val }}"
+             placeholder="Please specify (separate multiple with commas)…"
+             style="width:100%; max-width:440px;">
+    </div>
   </fieldset>
+{% endmacro %}
+
+{% macro room_option_card(opt=none, index=1, card_key="card_1") %}
+  {% set existing_imgs = opt.existing_images if opt and opt.existing_images else [] %}
+  <div class="room-option-card" style="border:1px solid #d9dee5; border-radius:10px; padding:14px; margin-bottom:12px; background:#fafbfc;">
+    <input type="hidden" name="opt_card_key" class="opt-card-key" value="{{ card_key }}">
+    <input type="hidden" name="opt_kept_images" class="kept-images-input" value="{{ existing_imgs|join('\n') }}">
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <strong class="room-card-title">Room Option #{{ index }}</strong>
+      <button type="button" class="remove-room-btn" onclick="removeRoomCard(this)"
+              style="background:none; border:1px solid #d9534f; color:#d9534f; border-radius:6px; padding:3px 10px; cursor:pointer; font-size:0.85rem;">
+        Remove
+      </button>
+    </div>
+
+    <div class="row">
+      <div class="field other-group">
+        <label style="display:flex; flex-direction:column; gap:0.35rem;">
+          <span>Room type <b class="req">*</b></span>
+          <select name="opt_roomtype_id" required onchange="toggleOtherSelect(this)">
+            <option value="">Choose room type…</option>
+            {% for o in lookups.room_types %}
+              <option value="{{ o.id }}"
+                      data-is-other="{{ '1' if o.name.strip().lower() == 'other' else '0' }}"
+                      {% if opt and opt.roomtype_id == o.id %}selected{% endif %}>
+                {{ o.name }}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="other-input-wrap" style="margin-top:6px; {% if not (opt and opt.other_roomtype) %}display:none;{% endif %}">
+          <input type="text" name="opt_other_roomtype"
+                 value="{{ opt.other_roomtype if opt and opt.other_roomtype else '' }}"
+                 placeholder="Specify room type…">
+        </div>
+      </div>
+
+      <div class="field other-group">
+        <label style="display:flex; flex-direction:column; gap:0.35rem;">
+          <span>Bed type <b class="req">*</b></span>
+          <select name="opt_bed_type_id" required onchange="toggleOtherSelect(this)">
+            <option value="">Choose bed type…</option>
+            {% for o in lookups.bed_types %}
+              <option value="{{ o.id }}"
+                      data-is-other="{{ '1' if o.name.strip().lower() == 'other' else '0' }}"
+                      {% if opt and opt.bed_type_id == o.id %}selected{% endif %}>
+                {{ o.name }}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="other-input-wrap" style="margin-top:6px; {% if not (opt and opt.other_bed_type) %}display:none;{% endif %}">
+          <input type="text" name="opt_other_bed_type"
+                 value="{{ opt.other_bed_type if opt and opt.other_bed_type else '' }}"
+                 placeholder="Specify bed type…">
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        <span>Monthly rate (₱) <b class="req">*</b></span>
+        <input type="number" name="opt_monthly_rate" min="0" step="0.01" required
+               placeholder="e.g. 3500"
+               value="{{ opt.monthly_rate if opt and opt.monthly_rate is not none else '' }}">
+      </label>
+
+      <div class="field other-group">
+        <label style="display:flex; flex-direction:column; gap:0.35rem;">
+          <span>Charged <b class="req">*</b></span>
+          <select name="opt_charge_type_id" required onchange="toggleOtherSelect(this)">
+            <option value="">Choose basis…</option>
+            {% for o in lookups.charge_types %}
+              <option value="{{ o.id }}"
+                      data-is-other="{{ '1' if o.name.strip().lower() == 'other' else '0' }}"
+                      {% if opt and opt.rate_charge_type_id == o.id %}selected{% endif %}>
+                {{ o.name }}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="other-input-wrap" style="margin-top:6px; {% if not (opt and opt.other_charge_type) %}display:none;{% endif %}">
+          <input type="text" name="opt_other_charge_type"
+                 value="{{ opt.other_charge_type if opt and opt.other_charge_type else '' }}"
+                 placeholder="Specify charge basis…">
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        <span>Available slots (optional)</span>
+        <input type="number" name="opt_available_slots" min="0" step="1"
+               placeholder="e.g. 2"
+               value="{{ opt.available_slots if opt and opt.available_slots is not none else '' }}">
+      </label>
+
+      <label class="field">
+        <span>Room notes (optional)</span>
+        <input type="text" name="opt_room_notes" maxlength="255"
+               placeholder="e.g. With own CR, aircon"
+               value="{{ opt.room_notes if opt and opt.room_notes else '' }}">
+      </label>
+    </div>
+
+    <div class="field multi-photo-group" style="margin-top:6px;">
+      <span>Room photos (select multiple files from phone/PC or paste URLs — optional)</span>
+
+      {% if existing_imgs %}
+        <div class="existing-thumbs" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">
+          {% for img_url in existing_imgs %}
+            <div class="thumb-item" data-url="{{ img_url }}" style="position:relative; width:84px; height:84px;">
+              <img src="{{ img_url }}" alt="Saved room photo"
+                   style="width:100%; height:100%; object-fit:cover; border-radius:8px; border:1px solid #ccc;">
+              <button type="button" onclick="removeExistingThumb(this)" title="Remove photo"
+                      style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; border:none; background:#d9534f; color:#fff; font-weight:bold; cursor:pointer; line-height:1;">
+                ×
+              </button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="row" style="margin-top:6px;">
+        <input type="file" class="opt-room-files" name="opt_room_image_files_{{ card_key }}"
+               accept="image/*" multiple onchange="previewMultiFiles(this)">
+        <textarea name="opt_room_image_url" rows="2"
+                  placeholder="Or paste one or more image URLs (one per line)…"
+                  oninput="previewMultiUrls(this)">{{ opt.room_image_url if opt and opt.room_image_url else '' }}</textarea>
+      </div>
+      <div class="new-photo-previews" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;"></div>
+    </div>
+  </div>
 {% endmacro %}
 
 <h1>{{ "Edit dorm" if editing else "Add a dorm" }}</h1>
@@ -63,7 +218,7 @@
   </div>
 {% endif %}
 
-<form method="post">
+<form method="post" enctype="multipart/form-data">
 
   <section class="form-section">
     <h2>1. Landlord / caretaker</h2>
@@ -82,12 +237,39 @@
   <section class="form-section">
     <h2>2. Dorm</h2>
     {{ text_field("dorm_name", "Dorm name", required=true) }}
-    {{ text_field("cover_image", "Cover photo URL", hint="Paste a direct image link (https://...), or leave blank.", placeholder="https://...") }}
-    {% if form.get('cover_image') %}
-      <div style="margin-top:8px;">
-        <img src="{{ form.get('cover_image') }}" alt="Cover preview" style="max-height:140px; border-radius:8px; border:1px solid #ddd;">
+
+    {% set kept_dorm_list = existing_dorm_images|map(attribute='image_path')|list if existing_dorm_images else [] %}
+    <div class="field multi-photo-group">
+      <span>Dorm photos (select multiple files from phone/PC or paste URLs — first photo is the cover)</span>
+      <input type="hidden" name="kept_dorm_images" class="kept-images-input" value="{{ kept_dorm_list|join('\n') }}">
+
+      {% if kept_dorm_list %}
+        <div class="existing-thumbs" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">
+          {% for img_url in kept_dorm_list %}
+            <div class="thumb-item" data-url="{{ img_url }}" style="position:relative; width:96px; height:96px;">
+              <img src="{{ img_url }}" alt="Saved dorm photo"
+                   style="width:100%; height:100%; object-fit:cover; border-radius:8px; border:1px solid #ccc;">
+              {% if loop.first %}
+                <span style="position:absolute; bottom:4px; left:4px; background:rgba(0,0,0,0.7); color:#fff; font-size:0.68rem; padding:1px 5px; border-radius:4px;">Cover</span>
+              {% endif %}
+              <button type="button" onclick="removeExistingThumb(this)" title="Remove photo"
+                      style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; border:none; background:#d9534f; color:#fff; font-weight:bold; cursor:pointer; line-height:1;">
+                ×
+              </button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="row" style="margin-top:6px;">
+        <input type="file" name="dorm_image_files" accept="image/*" multiple onchange="previewMultiFiles(this)">
+        <textarea name="cover_image" rows="2"
+                  placeholder="Or paste one or more dorm image URLs (one per line)…"
+                  oninput="previewMultiUrls(this)">{{ form.get('cover_image', '') }}</textarea>
       </div>
-    {% endif %}
+      <div class="new-photo-previews" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;"></div>
+    </div>
+
     {{ text_field("contact_number", "Contact number", hint="11 digits starting with 09, or leave blank.", placeholder="09XXXXXXXXX") }}
     {{ text_field("fb_page", "Facebook page link", hint="Must start with http, or leave blank.", placeholder="https://facebook.com/...") }}
   </section>
@@ -125,15 +307,29 @@
   </section>
 
   <section class="form-section">
-    <h2>5. Rates</h2>
-    {{ select_field("rate_charge_type_id", "How the rate is charged", lookups.charge_types) }}
-    <div class="row">
-      {{ number_field("min_rate", "Minimum monthly rate (₱)", required=true, step="0.01") }}
-      {{ number_field("max_rate", "Maximum monthly rate (₱)", required=true, step="0.01") }}
+    <h2>5. Room options &amp; rates</h2>
+    <p class="muted" style="margin-bottom:12px;">
+      Add each room setup offered by this dorm (room type, bed type, rate, and multiple room photos). Min and max rates are calculated automatically from your cards.
+    </p>
+
+    <div id="room-options-container">
+      {% if room_options %}
+        {% for opt in room_options %}
+          {{ room_option_card(opt, loop.index, "card_" ~ loop.index) }}
+        {% endfor %}
+      {% else %}
+        {{ room_option_card(none, 1, "card_1") }}
+      {% endif %}
     </div>
+
+    <button type="button" onclick="addRoomCard()" class="btn"
+            style="background:#eef3f8; color:#1f3a52; border:1px solid #c5d4e3; margin-bottom:16px;">
+      + Add Another Room Option
+    </button>
+
     <label class="field">
-      <span>Rate notes</span>
-      <textarea name="rate_notes" placeholder="e.g. ₱4,000 for a 4-person room, ₱7,000 for solo">{{ form.get('rate_notes', '') }}</textarea>
+      <span>General rate notes</span>
+      <textarea name="rate_notes" placeholder="e.g. Sub-metered electricity, discount for 1-year contract">{{ form.get('rate_notes', '') }}</textarea>
     </label>
     <div class="row">
       {{ number_field("advance_months", "Advance (months)", hint="0 if none") }}
@@ -142,9 +338,7 @@
   </section>
 
   <section class="form-section">
-    <h2>6. Rooms, inclusions &amp; features</h2>
-    {{ check_group("room_types", "Room types", lookups.room_types, required=true) }}
-    {{ check_group("bed_types", "Bed types", lookups.bed_types) }}
+    <h2>6. Inclusions, amenities &amp; features</h2>
     {{ check_group("inclusions", "Included in the monthly rate", lookups.inclusions, required=true) }}
     {{ check_group("amenities", "Amenities", lookups.amenities) }}
     {{ check_group("safety_features", "Safety features", lookups.safety_features) }}
@@ -157,4 +351,126 @@
     {% endif %}
   </div>
 </form>
+
+<template id="room-card-template">
+  {{ room_option_card(none, 0, "card_tpl") }}
+</template>
+
+<script>
+let cardCounter = 100;
+
+function toggleOtherSelect(selectEl) {
+  const group = selectEl.closest(".other-group");
+  if (!group) return;
+  const wrap = group.querySelector(".other-input-wrap");
+  const input = wrap.querySelector("input");
+  const chosen = selectEl.options[selectEl.selectedIndex];
+  const isOther = chosen && chosen.dataset.isOther === "1";
+
+  wrap.style.display = isOther ? "block" : "none";
+  input.required = isOther;
+  if (!isOther) input.value = "";
+}
+
+function toggleOtherCheckbox(checkboxEl) {
+  const group = checkboxEl.closest(".other-group");
+  if (!group) return;
+  const wrap = group.querySelector(".other-input-wrap");
+  const input = wrap.querySelector("input");
+
+  wrap.style.display = checkboxEl.checked ? "block" : "none";
+  input.required = checkboxEl.checked;
+  if (!checkboxEl.checked) input.value = "";
+}
+
+function renumberRoomCards() {
+  const cards = document.querySelectorAll("#room-options-container .room-option-card");
+  cards.forEach((card, idx) => {
+    card.querySelector(".room-card-title").textContent = `Room Option #${idx + 1}`;
+    const removeBtn = card.querySelector(".remove-room-btn");
+    removeBtn.style.display = cards.length > 1 ? "inline-block" : "none";
+  });
+}
+
+function addRoomCard() {
+  cardCounter += 1;
+  const key = `card_${cardCounter}`;
+  const container = document.getElementById("room-options-container");
+  const template = document.getElementById("room-card-template");
+  const clone = template.content.cloneNode(true);
+
+  const keyInput = clone.querySelector(".opt-card-key");
+  const fileInput = clone.querySelector(".opt-room-files");
+  if (keyInput) keyInput.value = key;
+  if (fileInput) fileInput.name = `opt_room_image_files_${key}`;
+
+  container.appendChild(clone);
+  renumberRoomCards();
+}
+
+function removeRoomCard(btn) {
+  const cards = document.querySelectorAll("#room-options-container .room-option-card");
+  if (cards.length <= 1) return;
+  btn.closest(".room-option-card").remove();
+  renumberRoomCards();
+}
+
+function removeExistingThumb(btn) {
+  const group = btn.closest(".multi-photo-group");
+  const thumb = btn.closest(".thumb-item");
+  thumb.remove();
+
+  const remaining = Array.from(group.querySelectorAll(".thumb-item"))
+    .map(el => el.dataset.url);
+  const hiddenInput = group.querySelector(".kept-images-input");
+  if (hiddenInput) {
+    hiddenInput.value = remaining.join("\n");
+  }
+}
+
+function renderGroupPreviews(group) {
+  const previewBox = group.querySelector(".new-photo-previews");
+  const fileInput = group.querySelector("input[type='file']");
+  const urlArea = group.querySelector("textarea");
+  previewBox.innerHTML = "";
+
+  if (fileInput && fileInput.files) {
+    Array.from(fileInput.files).forEach(file => {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      img.alt = file.name;
+      img.style.cssText = "width:84px; height:84px; object-fit:cover; border-radius:8px; border:1px solid #bbb;";
+      previewBox.appendChild(img);
+    });
+  }
+
+  if (urlArea && urlArea.value.trim()) {
+    urlArea.value.split(/[\r\n,]+/).forEach(raw => {
+      const url = raw.trim();
+      if (url && url.toLowerCase().startsWith("http")) {
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = "URL preview";
+        img.style.cssText = "width:84px; height:84px; object-fit:cover; border-radius:8px; border:1px solid #bbb;";
+        previewBox.appendChild(img);
+      }
+    });
+  }
+}
+
+function previewMultiFiles(fileInput) {
+  renderGroupPreviews(fileInput.closest(".multi-photo-group"));
+}
+
+function previewMultiUrls(urlArea) {
+  renderGroupPreviews(urlArea.closest(".multi-photo-group"));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  renumberRoomCards();
+  document.querySelectorAll(".other-group select").forEach(toggleOtherSelect);
+  document.querySelectorAll(".other-group input[type='checkbox'][onchange]").forEach(toggleOtherCheckbox);
+  document.querySelectorAll(".multi-photo-group").forEach(renderGroupPreviews);
+});
+</script>
 {% endblock %}

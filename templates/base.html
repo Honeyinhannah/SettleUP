@@ -8,6 +8,74 @@
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+<!-- Floating "Our Mission" button + Heartfelt Welcome Pop-up -->
+<!-- Floating "Our Mission" button + Heartfelt Welcome Pop-up -->
+<button type="button" onclick="openMissionModal()"
+        style="position:fixed; bottom:18px; right:18px; z-index:998; background:var(--maroon, #7b1113); color:#fff; border:none; border-radius:999px; padding:0.55rem 1rem; font-size:0.84rem; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,0.18); cursor:pointer; display:flex; align-items:center; gap:0.4rem;">
+  ♥ Our Mission
+</button>
+
+<div id="mission-modal"
+     onclick="if (event.target === this) closeMissionModal()"
+     style="display:none; position:fixed; inset:0; z-index:999; background:rgba(15, 23, 42, 0.55); backdrop-filter:blur(3px); align-items:center; justify-content:center; padding:1rem;">
+  <div style="background:#fff; color:#1e293b; max-width:460px; width:100%; border-radius:18px; padding:1.75rem; box-shadow:0 20px 45px rgba(0,0,0,0.22); border:1px solid #e2e8f0; position:relative; animation:popIn 0.2s ease-out;">
+    <button type="button" onclick="closeMissionModal()" aria-label="Close"
+            style="position:absolute; top:14px; right:14px; background:#f1f5f9; border:none; width:30px; height:30px; border-radius:50%; font-size:1.1rem; color:#475569; cursor:pointer; line-height:1;">
+      ×
+    </button>
+
+    <div style="display:inline-block; background:#fdf2f2; color:var(--maroon, #7b1113); font-size:0.75rem; font-weight:800; letter-spacing:0.05em; text-transform:uppercase; padding:0.3rem 0.7rem; border-radius:999px; margin-bottom:0.75rem;">
+      🌻 Built by Iskolars, for Iskolars
+    </div>
+
+    <h2 style="margin:0 0 0.65rem; font-size:1.35rem; line-height:1.25; color:#0f172a;">
+      Don’t gatekeep good dorms!
+    </h2>
+
+    <p style="margin:0 0 0.85rem; font-size:0.93rem; line-height:1.55; color:#334155;">
+      Finding a safe, budget-friendly place near <strong>UP Mindanao</strong> shouldn’t feel like a treasure hunt through buried group chats, hidden Facebook posts, or non-existent postings. <strong>SettleUP</strong> is a community-driven, open-source directory built to help fellow Iskolar ng Bayan find a dorm that actually fits their needs.
+    </p>
+
+    <p style="margin:0 0 1.25rem; font-size:0.9rem; line-height:1.55; color:#475569; background:#f8fafc; padding:0.85rem 1rem; border-radius:12px; border-left:3px solid var(--maroon, #7b1113);">
+      Know a hidden gem around Basak, Mintal, Bago Oshiro, or Tugbok? Add a listing, leave an honest review, and help the next batch settle in with ease. 💚❤️
+    </p>
+
+    <div style="display:flex; gap:0.6rem; justify-content:flex-end; flex-wrap:wrap;">
+      <a href="{{ url_for('add_dorm') }}" class="btn btn-outline" style="padding:0.55rem 1rem; font-size:0.88rem;">
+        + Share a Dorm
+      </a>
+      <button type="button" onclick="closeMissionModal()" class="btn btn-maroon" style="padding:0.55rem 1.15rem; font-size:0.88rem;">
+        Got it, let’s browse!
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.95) translateY(6px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+</style>
+
+<script>
+function openMissionModal() {
+  const modal = document.getElementById("mission-modal");
+  if (modal) modal.style.display = "flex";
+}
+
+function closeMissionModal() {
+  const modal = document.getElementById("mission-modal");
+  if (modal) modal.style.display = "none";
+  sessionStorage.setItem("settleup_mission_seen", "1");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  if (!sessionStorage.getItem("settleup_mission_seen")) {
+    openMissionModal();
+  }
+});
+</script>
 <body>
   <header class="site-header">
     <a href="{{ url_for('index') }}" class="logo">

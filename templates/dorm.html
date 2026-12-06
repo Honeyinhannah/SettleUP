@@ -31,7 +31,33 @@
 </div>
 
 {% if dorm.cover_image %}
-  <img src="{{ dorm.cover_image }}" alt="{{ dorm.dorm_name }}" class="detail-hero-img">
+  <div style="margin-bottom:1.25rem;">
+    <a id="hero-photo-link" href="{{ dorm.cover_image }}" target="_blank" rel="noopener" title="Open full photo in new tab">
+      <img id="hero-photo-img" src="{{ dorm.cover_image }}" alt="{{ dorm.dorm_name }}" class="detail-hero-img" style="margin-bottom:0;">
+    </a>
+
+    {% if dorm.gallery_images and dorm.gallery_images|length > 1 %}
+      <div style="display:flex; align-items:center; justify-content:space-between; margin:0.65rem 0 0.4rem;">
+        <span class="muted" style="font-size:0.84rem; font-weight:600;">
+          Dorm Photos ({{ dorm.gallery_images|length }}) — click a thumbnail to preview
+        </span>
+        <a id="hero-full-btn" href="{{ dorm.cover_image }}" target="_blank" rel="noopener" style="font-size:0.84rem;">
+          Open full size ↗
+        </a>
+      </div>
+      <div style="display:flex; gap:0.6rem; overflow-x:auto; padding-bottom:4px;">
+        {% for img_url in dorm.gallery_images %}
+          <button type="button"
+                  onclick="swapHeroPhoto('{{ img_url }}', this)"
+                  class="hero-thumb-btn"
+                  style="padding:0; border:2px solid {{ 'var(--maroon)' if loop.first else 'transparent' }}; border-radius:10px; background:none; cursor:pointer; flex-shrink:0; overflow:hidden; width:108px; height:76px;">
+            <img src="{{ img_url }}" alt="{{ dorm.dorm_name }} photo {{ loop.index }}"
+                 style="width:100%; height:100%; object-fit:cover; display:block;">
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
 {% endif %}
 
 <div class="detail-layout">
@@ -75,13 +101,81 @@
 
     <section class="panel">
       <h2>Rooms &amp; Sleeping Setup</h2>
-      <p class="panel-sub">Available room configurations and bed types.</p>
-      <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Room Types</strong>
-      {{ tag_list(room_types) }}
-      <div style="margin-top:1rem;">
-        <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Bed Types</strong>
-        {{ tag_list(bed_types) }}
-      </div>
+      <p class="panel-sub">Available room configurations, bed types, photos, and monthly rates.</p>
+
+      {% if room_options %}
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:0.95rem; margin-top:0.75rem;">
+          {% for opt in room_options %}
+            <div class="room-display-card" style="border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--surface, #fff); display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                {% if opt.images %}
+                  <a class="room-main-link" href="{{ opt.images[0] }}" target="_blank" rel="noopener" title="View full photo">
+                    <img class="room-main-img" src="{{ opt.images[0] }}" alt="{{ opt.roomtype_name }}"
+                         style="width:100%; height:175px; object-fit:cover; display:block; border-bottom:1px solid var(--border);">
+                  </a>
+                  {% if opt.images|length > 1 %}
+                    <div style="display:flex; gap:6px; padding:8px 10px 0; overflow-x:auto;">
+                      {% for r_img in opt.images %}
+                        <button type="button"
+                                onclick="swapRoomPhoto('{{ r_img }}', this)"
+                                class="room-thumb-btn"
+                                title="Photo {{ loop.index }} of {{ opt.images|length }}"
+                                style="padding:0; border:2px solid {{ 'var(--maroon)' if loop.first else 'var(--border)' }}; border-radius:6px; background:none; cursor:pointer; flex-shrink:0; width:52px; height:52px; overflow:hidden;">
+                          <img src="{{ r_img }}" alt="{{ opt.roomtype_name }} {{ loop.index }}"
+                               style="width:100%; height:100%; object-fit:cover; display:block;">
+                        </button>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                {% endif %}
+
+                <div style="padding:1rem 1rem 0.65rem;">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+                    <strong style="font-size:1.02rem; line-height:1.3;">{{ opt.roomtype_name }}</strong>
+                    {% if opt.available_slots is not none %}
+                      {% if opt.available_slots > 0 %}
+                        <span class="badge" style="background:#e6f4ea; color:#137333; font-weight:600; white-space:nowrap;">
+                          {{ opt.available_slots }} slot{{ 's' if opt.available_slots != 1 }} left
+                        </span>
+                      {% else %}
+                        <span class="badge" style="background:#fce8e6; color:#c5221f; font-weight:600; white-space:nowrap;">
+                          Full
+                        </span>
+                      {% endif %}
+                    {% endif %}
+                  </div>
+
+                  <div class="muted" style="font-size:0.88rem; margin-top:0.35rem;">
+                    🛏 {{ opt.bed_type_name }}
+                  </div>
+
+                  {% if opt.room_notes %}
+                    <p class="muted" style="font-size:0.84rem; margin:0.45rem 0 0; line-height:1.4;">
+                      {{ opt.room_notes }}
+                    </p>
+                  {% endif %}
+                </div>
+              </div>
+
+              <div style="margin:0 1rem 0.9rem; border-top:1px solid var(--border); padding-top:0.6rem; display:flex; align-items:baseline; justify-content:space-between; gap:0.4rem;">
+                <span style="font-size:1.15rem; font-weight:800; color:var(--maroon);">
+                  {{ opt.monthly_rate|peso }}
+                </span>
+                <span class="muted" style="font-size:0.8rem;">
+                  {{ opt.rate_charge_type_name }}
+                </span>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Room Types</strong>
+        {{ tag_list(room_types) }}
+        <div style="margin-top:1rem;">
+          <strong style="font-size:0.85rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">Bed Types</strong>
+          {{ tag_list(bed_types) }}
+        </div>
+      {% endif %}
     </section>
 
     <section class="panel">
@@ -160,7 +254,7 @@
     </section>
   </div>
 
-  <!-- RIGHT STICKY SIDEBAR: Rates, Contact Box & Listing Provenance (Matches Screenshot 2!) -->
+  <!-- RIGHT STICKY SIDEBAR: Rates, Contact Box & Listing Provenance -->
   <aside class="detail-sidebar">
     <div class="sidebar-card">
       <div class="sidebar-price-label">Starting from</div>
@@ -210,21 +304,4 @@
     </div>
 
     <div class="sidebar-card" style="padding:1.1rem 1.35rem;">
-      <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:0.35rem;">
-        Listing Source
-      </div>
-      {% if dorm.is_verified %}
-        <div style="font-weight:700; color:var(--green);">✓ Verified Landlord Posting</div>
-        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
-          Submitted and verified by the property owner or authorized caretaker.
-        </p>
-      {% else %}
-        <div style="font-weight:700; color:var(--maroon);">Student-Crowdsourced Posting</div>
-        <p style="font-size:0.84rem; color:var(--muted); margin:0.25rem 0 0;">
-          Shared by {{ dorm.owner_username or 'a UP Mindanao student' }} to help fellow Iskolar ng Bayan.
-        </p>
-      {% endif %}
-    </div>
-  </aside>
-</div>
-{% endblock %}
+      <div style="font-size:0.75rem; font-weight:7

@@ -12,3 +12,4 @@ PyMySQL==1.2.4
 python-dotenv==1.2.4
 Werkzeug==3.1.9
 cloudinary
+certifi
