@@ -1262,6 +1262,11 @@ def save_dorm(conn, d, owner_user_id=None):
     with conn.cursor() as cur:
         resolve_all_other_lookups(cur, d)
 
+        if owner_user_id is not None:
+            cur.execute("SELECT user_id FROM users WHERE user_id = %s", (owner_user_id,))
+            if cur.fetchone() is None:
+                owner_user_id = None
+
         cur.execute(
             "INSERT INTO dormlocation (street, purok, sitio, barangay, city, landmark) "
             "VALUES (%s, %s, %s, %s, %s, %s)",
