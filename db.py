@@ -1,10 +1,17 @@
+import hashlib
+import logging
 import os
 import ssl
 import certifi
 import pymysql
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(override=True)
+
+
+def _fingerprint(password):
+    """Safe-to-log summary of a password: length + short hash. Not the password."""
+    return f"len={len(password)} sha={hashlib.sha256(password.encode()).hexdigest()[:8]}"
 
 
 def get_connection():
@@ -27,4 +34,12 @@ def get_connection():
     else:
         kwargs["ssl_disabled"] = True
 
-    return pymysql.connect(**kwargs)
+    try:
+        return pymysql.connect(**kwargs)
+    except pymysql.err.OperationalError as e:
+        if e.args and e.args[0] == 1045:
+            logging.getLogger(__name__).error(
+                "DB LOGIN FAILED: user=%r host=%r password %s",
+                kwargs["user"], host, _fingerprint(kwargs["password"]),
+            )
+        raise
